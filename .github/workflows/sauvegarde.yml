@@ -22,6 +22,8 @@ jobs:
       - name: Lire toute la base
         env:
           COLLECTIONS: "config racks items visites personnes"
+          # Plan 2 : sauvegardé dès que les règles de la base l'autorisent (sinon simple avertissement)
+          OPTIONNELLES: "racks_plan2 items_plan2"
           CODE: ${{ secrets.JUMEAU_CODE }}
         run: |
           python3 - <<'PY'
@@ -42,7 +44,8 @@ jobs:
           elif _acc: print("::warning::La base est verrouillée mais le secret JUMEAU_CODE manque : la lecture risque d'être refusée")
           base = f"https://firestore.googleapis.com/v1/projects/{os.environ['PROJET']}/databases/(default)/documents"
           out, total = {}, 0
-          for col in os.environ["COLLECTIONS"].split():
+          OPT = os.environ.get("OPTIONNELLES", "").split()
+          for col in os.environ["COLLECTIONS"].split() + OPT:
               docs, token = {}, ""
               while True:
                   url = f"{base}/{col}?pageSize=300&key={KEY}" + (f"&pageToken={token}" if token else "")
@@ -50,11 +53,14 @@ jobs:
                       data = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=HDR)))
                   except urllib.error.HTTPError as e:
                       msg = " ".join(e.read().decode("utf-8", "replace").split())[:500]
+                      if col in OPT and e.code == 403:
+                          print(f"::warning::{col} pas encore autorisé par les règles de la base : non sauvegardé"); docs = None; break
                       print(f"::error::Lecture de {col} impossible ({e.code}) : {msg}"); raise SystemExit(1)
                   for d in data.get("documents", []):
                       docs[d["name"].split("/")[-1]] = d.get("fields", {})
                   token = data.get("nextPageToken")
                   if not token: break
+              if docs is None: continue
               out[col] = docs; total += len(docs)
               print(f"{col} : {len(docs)} documents")
           json.dump({"projet": os.environ["PROJET"], "collections": out}, open("/tmp/base.json", "w"), ensure_ascii=False, sort_keys=True, separators=(",", ":"))

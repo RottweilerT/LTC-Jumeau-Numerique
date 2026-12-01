@@ -11,6 +11,9 @@ service cloud.firestore {
     match /config/{id}   { allow read, write: if equipe(); }
     match /racks/{id}    { allow read, write: if equipe(); }
     match /items/{id}    { allow read, write: if equipe(); }
+    // Plan 2 (nouveau plan à retravailler) : mêmes droits que le Plan 1
+    match /racks_plan2/{id} { allow read, write: if equipe(); }
+    match /items_plan2/{id} { allow read, write: if equipe(); }
     match /visites/{id}  { allow read, write: if equipe(); }
     match /personnes/{id} {
       allow read: if equipe();

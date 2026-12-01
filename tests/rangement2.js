@@ -27,7 +27,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
   console.log('plan actif :', await p.locator('.plan-btn:not(.hors-plan)').count(), '/ grisé :', await p.locator('.plan-btn.hors-plan').count());
   await p.locator('.plan-btn').first().click(); await p.waitForTimeout(600); await p.screenshot({ path: '/tmp/c3.png' });
   await p.click('#retourVisite').catch(() => {}); await p.click('#tabPlan'); await p.fill('#q', ''); await p.waitForTimeout(300);
-  let t1 = Date.now(); await p.fill('#q', ''); await p.waitForTimeout(200); t1 = Date.now(); await p.mouse.click(199, 389); await p.waitForTimeout(50); await p.waitForTimeout(100); console.log('ouverture C3 :', Date.now() - t1, 'ms, puces :', await p.locator('.chip').count());
+  let t1 = Date.now(); await p.fill('#q', ''); await p.waitForTimeout(200); t1 = Date.now(); { const bx = await p.locator('#plan [aria-label="Coffre C3"]').boundingBox(); await p.mouse.click(bx.x + bx.width / 2, bx.y + bx.height / 2); } await p.waitForTimeout(50); await p.waitForTimeout(100); console.log('ouverture C3 :', Date.now() - t1, 'ms, puces :', await p.locator('.chip').count());
   await p.locator('.chip').first().scrollIntoViewIfNeeded(); await p.screenshot({ path: '/tmp/c3panel.png' }); const h = await p.evaluate(() => document.documentElement.scrollHeight); console.log('hauteur page :', h);
   t1 = Date.now(); await p.fill('#q', 'caisse 7'); await p.waitForTimeout(100); console.log('recherche caisse 7 :', Date.now() - t1, 'ms', (await p.locator('#results').innerText()).split('\n').length);
   console.log(errs); await b.close();

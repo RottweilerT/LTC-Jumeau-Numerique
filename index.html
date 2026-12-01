@@ -709,7 +709,9 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
   #profilBtn{order:2;max-width:38vw;font-size:13px;padding:6px 9px}
   .bar .tabs{order:4;flex-basis:100%;display:flex}
   .bar .tabs button{flex:1;padding:9px 4px;font-size:14px;white-space:nowrap;letter-spacing:0}
-  .bar .search{order:5}
+  .bar .plans{order:5;flex-basis:100%;display:flex}
+  .bar .plans button{flex:1;padding:7px 4px;font-size:14px}
+  .bar .search{order:6}
   /* Tableau des lots d'une visite affiché en cartes (plus de défilement horizontal) */
   .vtable{min-width:0;display:block}
   .vtable thead{display:none}
@@ -753,6 +755,10 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
       <button id="tabPlan" role="tab" aria-pressed="true">Plan</button>
       <button id="tabVis" role="tab" aria-pressed="false">Visites clients</button>
       <button id="tabNotes" role="tab" aria-pressed="false">Notes</button>
+    </div>
+    <div class="seg plan-only plans" role="group" aria-label="Plan affiché">
+      <button id="p1" aria-pressed="true" title="Plan actuel, avec tout son contenu">Plan 1</button>
+      <button id="p2" aria-pressed="false" title="Nouveau plan à retravailler">Plan 2</button>
     </div>
     <div class="seg plan-only" role="group" aria-label="Type de vue" hidden>
       <button id="v2" aria-pressed="true">2D</button>
@@ -852,6 +858,18 @@ const S = {
 };
 let db = null, user = null, uid = null, namedIds = "";
 
+/* ---------- Deux plans ----------
+   Plan 1 = le plan actuel (config/batiment, racks, items) : c'est lui que lisent les visites, l'import et le connecteur.
+   Plan 2 = un nouveau plan à retravailler, rangé à part (config/batiment_plan2, racks_plan2, items_plan2).
+   S.config / S.racks / S.items désignent toujours le plan affiché. */
+const CHEMINS = { 1: { bat: "config/batiment", racks: "racks", items: "items" }, 2: { bat: "config/batiment_plan2", racks: "racks_plan2", items: "items_plan2" } };
+const planVide = () => ({ config: null, racks: new Map(), items: new Map(), loaded: { config: false, racks: false, items: false }, configServeur: false, refus: false });
+const P = { 1: planVide(), 2: planVide() };
+let PLAN = 1; try { PLAN = localStorage.getItem("planActif") === "2" ? 2 : 1; } catch (_) {}
+const C = () => CHEMINS[PLAN];
+function appliquerPlan() { const p = P[PLAN]; S.config = p.config; S.racks = p.racks; S.items = p.items; S.loaded = p.loaded; S.configServeur = p.configServeur; }
+appliquerPlan();
+
 function toast(msg, err) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, err ? 5000 : 2200);
@@ -902,7 +920,9 @@ function searchResults() {
 function render() {
   const c = S.config;
   $("#bname").textContent = "LTC Jumeau numérique";
-  $("#brandSub").textContent = c?.nom || "Bâtiment";
+  $("#brandSub").textContent = (c?.nom || "Bâtiment") + (PLAN === 2 ? " · Plan 2" : "");
+  $("#p1").setAttribute("aria-pressed", String(PLAN === 1));
+  $("#p2").setAttribute("aria-pressed", String(PLAN === 2));
   $("#v2").setAttribute("aria-pressed", S.view === "2d");
   $("#v3").setAttribute("aria-pressed", S.view === "3d");
   const canEditPlan = S.canWrite && !S.offline && !!c;
@@ -966,13 +986,30 @@ function renderPlan() {
   if (!allLoaded) { ov.hidden = false; ov.append(el("h2", { text: "Chargement du plan…" }), el("p", { text: S.lent ? "La base met du temps à répondre. Vérifiez la connexion (Wi-Fi ou 4G), puis rechargez la page." : "Connexion à la base partagée." }));
     if (S.lent) ov.append(el("button", { class: "btn primary", text: "Recharger la page", onclick: () => location.reload() })); return; }
   const c = S.config;
+  if (PLAN === 2 && P[2].refus) {
+    ov.hidden = false;
+    ov.append(el("h2", { text: "Plan 2 pas encore autorisé" }), el("p", { text: "La base n'autorise pas encore le Plan 2. Publiez les nouvelles règles (fichier firestore.rules) dans Firebase, puis rechargez la page. Le Plan 1 fonctionne normalement." }),
+      el("div", { class: "row" }, el("button", { class: "btn", text: "Revenir au Plan 1", onclick: () => choisirPlan(1) }), el("button", { class: "btn primary", text: "Recharger la page", onclick: () => location.reload() })));
+    return;
+  }
+  if (!c && PLAN === 2) {
+    ov.hidden = false;
+    const p1 = P[1], nR = p1.racks.size, pret = p1.config && p1.loaded.racks && S.configServeur;
+    ov.append(el("h2", { text: "Créer le Plan 2" }),
+      el("p", { text: `Le Plan 2 sera une copie du Plan 1 : mêmes murs, portes, fenêtres et zones, et les mêmes ${nR} contenants (armoires, coffres, bureaux, tables, roulettes…) à la même place, mais vides : aucun lot, aucun article, aucune caisse.` }),
+      el("p", { class: "hint", text: "Le Plan 1 ne change pas. Les visites clients continuent d'utiliser le Plan 1." }));
+    const row = el("div", { class: "row" }, el("button", { class: "btn", text: "Revenir au Plan 1", onclick: () => choisirPlan(1) }));
+    if (S.canWrite) row.append(el("button", { class: "btn primary", text: pret ? "Créer le Plan 2" : "Vérification…", disabled: !pret, onclick: e => creerPlan2(e.currentTarget) }));
+    ov.append(row);
+    return;
+  }
   if (!c) {
     ov.hidden = false;
     ov.append(el("h2", { text: "Aucun bâtiment configuré" }), el("p", { text: "Créez un bâtiment vide, puis tracez vos murs et ajoutez vos étagères." }));
     // Sécurité : jamais de création si des emplacements existent déjà ou si le serveur n'a pas confirmé l'absence de plan
     if (S.canWrite && S.configServeur && !S.racks.size) ov.append(el("button", { class: "btn primary", text: "Créer un bâtiment de 30 × 20 étagères", onclick: async () => {
-      try { const s = await db.doc("config/batiment").get({ source: "server" }); if (s.exists) { toast("Le plan existe déjà : rechargement."); location.reload(); return; } } catch (_) { toast("Base injoignable : rien n'a été créé.", true); return; }
-      write(() => db.doc("config/batiment").set({ nom: "Bâtiment principal", largeur: 30, profondeur: 20, zones: [] }));
+      try { const s = await db.doc(C().bat).get({ source: "server" }); if (s.exists) { toast("Le plan existe déjà : rechargement."); location.reload(); return; } } catch (_) { toast("Base injoignable : rien n'a été créé.", true); return; }
+      write(() => db.doc(C().bat).set({ nom: "Bâtiment principal", largeur: 30, profondeur: 20, zones: [] }));
     } }));
     else ov.append(el("button", { class: "btn primary", text: "Recharger la page", onclick: () => location.reload() }));
     return;
@@ -1199,7 +1236,7 @@ function commitWalls(murs, noUndo) {
   if (S.wallSel != null && S.wallSel >= clean.length) S.wallSel = null;
   const b = bounds();
   render();
-  write(() => db.doc("config/batiment").update({ murs: clean, largeur: r2(b.x1 - b.x0), profondeur: r2(b.y1 - b.y0) }));
+  write(() => db.doc(C().bat).update({ murs: clean, largeur: r2(b.x1 - b.x0), profondeur: r2(b.y1 - b.y0) }));
 }
 function undoWalls() { if (!U.length) { toast("Rien à annuler"); return; } S.wallSel = null; commitWalls(U.pop(), true); toast("Modification annulée"); }
 
@@ -1315,7 +1352,7 @@ function endGesture(e, cancelled) {
   if (g.type === "rack") {
     if (g.moved && g.ox != null) {
       const r = S.racks.get(g.id);
-      if (g.nx != null && (g.nx !== g.ox || g.ny !== g.oy)) { S.racks.set(g.id, { ...r, x: g.nx, y: g.ny }); write(() => db.doc("racks/" + g.id).update({ x: g.nx, y: g.ny })); }
+      if (g.nx != null && (g.nx !== g.ox || g.ny !== g.oy)) { S.racks.set(g.id, { ...r, x: g.nx, y: g.ny }); write(() => db.doc(C().racks + "/" + g.id).update({ x: g.nx, y: g.ny })); }
       S.sel = g.id; render(); return;
     }
     if (tap && g.id) select(g.id);
@@ -1428,22 +1465,22 @@ function buildingPanel() {
       el("div", { class: "row" },
         el("button", { class: "btn small" + (S.armed === "ex" ? " danger armed" : " danger"), text: S.armed === "ex" ? `Confirmer : effacer ${nEx} articles` : "Effacer les articles d'exemple", onclick: async () => {
           if (S.armed !== "ex") { S.armed = "ex"; renderPanel(); return; }
-          S.armed = null;
-          for (const it of [...S.items.values()].filter(i => i.exemple)) if (!(await write(() => db.doc("items/" + it.id).delete()))) return;
-          await write(() => db.doc("config/batiment").update({ exemple: false })); toast("Articles d'exemple effacés");
+          S.armed = null; const cc = C();
+          for (const it of [...S.items.values()].filter(i => i.exemple)) if (!(await write(() => db.doc(cc.items + "/" + it.id).delete()))) return;
+          await write(() => db.doc(cc.bat).update({ exemple: false })); toast("Articles d'exemple effacés");
         } }),
-        el("button", { class: "btn small", text: "Masquer ce message", onclick: () => write(() => db.doc("config/batiment").update({ exemple: false })) }))));
+        el("button", { class: "btn small", text: "Masquer ce message", onclick: () => write(() => db.doc(C().bat).update({ exemple: false })) }))));
   }
 
   // Bâtiment et zones (mode plan)
   if (S.editMode && S.canWrite) {
     const f = el("div", { class: "form" },
-      field("Nom du bâtiment", "b-nom", c.nom, v => write(() => db.doc("config/batiment").update({ nom: v.trim() || "Bâtiment" })), { full: true }),
-      field("Largeur (en étagères)", "b-w", c.largeur, v => write(() => db.doc("config/batiment").update({ largeur: Math.max(2, num(v, c.largeur)) })), { type: "number", step: .5, min: 2, inputmode: "decimal" }),
-      field("Profondeur (en étagères)", "b-d", c.profondeur, v => write(() => db.doc("config/batiment").update({ profondeur: Math.max(2, num(v, c.profondeur)) })), { type: "number", step: .5, min: 2, inputmode: "decimal" }));
+      field("Nom du bâtiment", "b-nom", c.nom, v => write(() => db.doc(C().bat).update({ nom: v.trim() || "Bâtiment" })), { full: true }),
+      field("Largeur (en étagères)", "b-w", c.largeur, v => write(() => db.doc(C().bat).update({ largeur: Math.max(2, num(v, c.largeur)) })), { type: "number", step: .5, min: 2, inputmode: "decimal" }),
+      field("Profondeur (en étagères)", "b-d", c.profondeur, v => write(() => db.doc(C().bat).update({ profondeur: Math.max(2, num(v, c.profondeur)) })), { type: "number", step: .5, min: 2, inputmode: "decimal" }));
     out.push(el("section", {}, el("h3", { text: "Bâtiment" }), f));
     const zones = c.zones || [];
-    const saveZones = zs => write(() => db.doc("config/batiment").update({ zones: zs }));
+    const saveZones = zs => write(() => db.doc(C().bat).update({ zones: zs }));
     const zbox = el("div", { class: "form" });
     const zl = el("div", { class: "full", style: "display:flex;flex-direction:column;gap:6px" },
       el("div", { class: "zrow zhead" }, el("span", { text: "Zone" }), el("span", { text: "x" }), el("span", { text: "y" }), el("span", { text: "long." }), el("span", { text: "prof." }), el("span", { text: "" })));
@@ -1459,9 +1496,9 @@ function buildingPanel() {
       text: S.armed === "allracks" ? `Confirmer : supprimer les ${S.racks.size} étagères et leur contenu` : "Supprimer toutes les étagères",
       onclick: async () => {
         if (S.armed !== "allracks") { S.armed = "allracks"; renderPanel(); return; }
-        S.armed = null;
-        for (const it of [...S.items.values()]) if (!(await write(() => db.doc("items/" + it.id).delete()))) return;
-        for (const r of [...S.racks.values()]) if (!(await write(() => db.doc("racks/" + r.id).delete()))) return;
+        S.armed = null; const cc = C();
+        for (const it of [...S.items.values()]) if (!(await write(() => db.doc(cc.items + "/" + it.id).delete()))) return;
+        for (const r of [...S.racks.values()]) if (!(await write(() => db.doc(cc.racks + "/" + r.id).delete()))) return;
         S.sel = null; toast("Toutes les étagères ont été supprimées");
       } })));
     out.push(el("p", { class: "hint", text: "Glissez une étagère sur le plan pour la déplacer. Touchez-la pour régler ses dimensions et ses niveaux." + (c.murs?.length ? " Les murs sont numérotés sur le plan dans l'ordre où ils ont été tracés." : "") }));
@@ -1629,7 +1666,7 @@ function itemForm(r) {
       F.id ? el("button", { class: "btn danger" + (S.armed === "item" ? " armed" : ""), type: "button", text: S.armed === "item" ? "Confirmer la suppression" : "Supprimer", onclick: async () => {
         if (S.armed !== "item") { S.armed = "item"; renderPanel(); return; }
         S.armed = null; const id = F.id;
-        if (await write(() => db.doc("items/" + id).delete())) { S.form = null; toast("Article supprimé"); renderPanel(); }
+        if (await write(() => db.doc(C().items + "/" + id).delete())) { S.form = null; toast("Article supprimé"); renderPanel(); }
       } }) : null));
   if (!S.canWrite) form.querySelectorAll("input,select,textarea,button[type=submit]").forEach(x => x.disabled = true);
   return form;
@@ -1649,19 +1686,19 @@ async function saveItem(r) {
   if (prev && Array.isArray(prev.lots) && data.lotDe != null) data.lots = prev.lots.filter(x => x >= data.lotDe && x <= data.lotA); // garder la liste exacte des lots de la caisse
   if (prev && Array.isArray(prev.contenu) && data.lotDe != null) data.contenu = prev.contenu.filter(x => +x.l >= data.lotDe && +x.l <= data.lotA);
   if (prev && prev.exemple) data.exemple = true;
-  const ref = F.id ? db.doc("items/" + F.id) : db.collection("items").doc();
+  const ref = F.id ? db.doc(C().items + "/" + F.id) : db.collection(C().items).doc();
   if (await write(() => ref.set(data))) { S.form = null; toast(prev ? "Article mis à jour" : "Article ajouté en " + r.code + "-N" + data.niveau); renderPanel(); }
 }
 function rackForm(r, count) {
-  const up = (k, conv) => v => { const val = conv(v); if (val === r[k]) return; write(() => db.doc("racks/" + r.id).update({ [k]: val })); };
+  const up = (k, conv) => v => { const val = conv(v); if (val === r[k]) return; write(() => db.doc(C().racks + "/" + r.id).update({ [k]: val })); };
   const pos = (v, d) => Math.max(0, round1(num(v, d)));
   const size = (v, d) => Math.max(.2, round1(num(v, d)));
   const zopts = [["", "Hors zone"], ...(S.config?.zones || []).map(z => [z.id, z.nom])];
   return el("div", { class: "form" },
     el("div", { class: "full eyebrow", text: "Réglages de l'étagère" }),
     field("Code", "r-code", r.code, up("code", v => v.trim().toUpperCase() || r.code)),
-    field("Angle arrondi", "r-arr", r.arrondi || "", v => write(() => db.doc("racks/" + r.id).update({ arrondi: v })), { tag: "select", options: [["", "Aucun"], ["hg", "Haut gauche"], ["hd", "Haut droit"], ["bg", "Bas gauche"], ["bd", "Bas droit"]] }),
-    field("Type", "r-type", r.type || "etagere", v => { if (v === (r.type || "etagere")) return; write(() => db.doc("racks/" + r.id).update({ type: v, niveaux: ({ coffre: 5, table: 1, bureau: 1, roulette: 1 })[v] || 4 })); }, { tag: "select", options: [["etagere", "Armoire"], ["coffre", "Coffre"], ["bureau", "Bureau"], ["table", "Table"], ["roulette", "Roulette"], ["sol", "Au sol"]] }),
+    field("Angle arrondi", "r-arr", r.arrondi || "", v => write(() => db.doc(C().racks + "/" + r.id).update({ arrondi: v })), { tag: "select", options: [["", "Aucun"], ["hg", "Haut gauche"], ["hd", "Haut droit"], ["bg", "Bas gauche"], ["bd", "Bas droit"]] }),
+    field("Type", "r-type", r.type || "etagere", v => { if (v === (r.type || "etagere")) return; write(() => db.doc(C().racks + "/" + r.id).update({ type: v, niveaux: ({ coffre: 5, table: 1, bureau: 1, roulette: 1 })[v] || 4 })); }, { tag: "select", options: [["etagere", "Armoire"], ["coffre", "Coffre"], ["bureau", "Bureau"], ["table", "Table"], ["roulette", "Roulette"], ["sol", "Au sol"]] }),
     field("Zone", "r-zone", r.zone || "", up("zone", v => v), { tag: "select", options: zopts }),
     field("Position x (ét.)", "r-x", r.x, up("x", v => pos(v, r.x)), { type: "number", step: .1, min: 0, inputmode: "decimal" }),
     field("Position y (ét.)", "r-y", r.y, up("y", v => pos(v, r.y)), { type: "number", step: .1, min: 0, inputmode: "decimal" }),
@@ -1670,16 +1707,16 @@ function rackForm(r, count) {
     field("Hauteur (ét.)", "r-h", r.h, up("h", v => size(v, r.h)), { type: "number", step: .1, min: .2, inputmode: "decimal" }),
     field("Niveaux", "r-n", r.niveaux, up("niveaux", v => Math.min(20, Math.max(1, Math.round(num(v, r.niveaux))))), { type: "number", step: 1, min: 1, inputmode: "numeric" }),
     el("div", { class: "acts" },
-      el("button", { class: "btn", type: "button", text: "Pivoter de 90°", onclick: () => write(() => db.doc("racks/" + r.id).update({ w: r.d, d: r.w })) }),
+      el("button", { class: "btn", type: "button", text: "Pivoter de 90°", onclick: () => write(() => db.doc(C().racks + "/" + r.id).update({ w: r.d, d: r.w })) }),
       el("button", { class: "btn", type: "button", text: "Fermer", onclick: () => { S.rackEdit = false; S.armed = null; renderPanel(); } }),
       el("span", { class: "sp" }),
       el("button", { class: "btn danger" + (S.armed === "rack" ? " armed" : ""), type: "button",
         text: S.armed === "rack" ? (count ? `Confirmer : supprimer avec ${count} article${count > 1 ? "s" : ""}` : "Confirmer la suppression") : "Supprimer l'étagère",
         onclick: async () => {
           if (S.armed !== "rack") { S.armed = "rack"; renderPanel(); return; }
-          S.armed = null;
-          for (const it of itemsOf(r.id)) if (!(await write(() => db.doc("items/" + it.id).delete()))) return;
-          if (await write(() => db.doc("racks/" + r.id).delete())) { S.sel = null; S.rackEdit = false; toast(rackName(r) + " supprimé" + (r.type === "coffre" ? "" : "e")); render(); }
+          S.armed = null; const cc = C();
+          for (const it of itemsOf(r.id)) if (!(await write(() => db.doc(cc.items + "/" + it.id).delete()))) return;
+          if (await write(() => db.doc(cc.racks + "/" + r.id).delete())) { S.sel = null; S.rackEdit = false; toast(rackName(r) + " supprimé" + (r.type === "coffre" ? "" : "e")); render(); }
         } })));
 }
 
@@ -1712,7 +1749,41 @@ $("#q").addEventListener("focus", renderResults);
 $("#q").addEventListener("blur", () => setTimeout(() => { $("#results").hidden = true; }, 120));
 $("#q").addEventListener("keydown", e => { if (e.key === "Escape") { S.q = ""; e.target.value = ""; render(); } if (e.key === "Enter") { $("#results button")?.click(); } });
 
+/* ---------- Création du Plan 2 : copie du Plan 1 sans contenu ---------- */
+async function creerPlan2(btn) {
+  const p1 = P[1], ch = CHEMINS[2];
+  if (!p1.config || !p1.loaded.racks) { toast("Le Plan 1 n'est pas encore chargé, réessayez dans un instant.", true); return; }
+  if (btn) { btn.disabled = true; btn.textContent = "Création…"; }
+  const rendre = () => { if (btn) { btn.disabled = false; btn.textContent = "Créer le Plan 2"; } };
+  // Sécurité : on vérifie auprès du serveur que le Plan 2 n'existe pas déjà
+  try { const s = await db.doc(ch.bat).get({ source: "server" }); if (s.exists) { toast("Le Plan 2 existe déjà."); return; } }
+  catch (_) { toast("Base injoignable : rien n'a été créé.", true); rendre(); return; }
+  const racks = [...p1.racks.values()].map(({ id, ...d }) => [id, d]);
+  const ok = await write(async () => {
+    for (let i = 0; i < racks.length; i += 400) { // écritures groupées (limite Firestore : 500 par lot)
+      const b = db.batch();
+      for (const [id, d] of racks.slice(i, i + 400)) b.set(db.doc(ch.racks + "/" + id), d);
+      await b.commit();
+    }
+    // Le plan (murs, portes, fenêtres, zones) en dernier : sa présence signifie que la copie est complète
+    const { exemple, ...conf } = p1.config;
+    await db.doc(ch.bat).set({ ...conf, copieDuPlan1: new Date().toISOString() });
+  });
+  if (ok) toast(`Plan 2 créé : ${racks.length} contenants vides`); else rendre();
+}
+
 /* ---------- Boutons ---------- */
+function choisirPlan(n) {
+  if (n === PLAN) return;
+  PLAN = n; try { localStorage.setItem("planActif", String(n)); } catch (_) {}
+  S.sel = null; S.form = null; S.rackEdit = false; S.armed = null; S.wallSel = null; S.draftMurs = null; S.editMode = false; U.length = 0;
+  S.q = ""; $("#q").value = ""; $("#results").hidden = true; VB = null;
+  appliquerPlan(); changed();
+  if (S.view === "3d") build3D();
+  toast(n === 1 ? "Plan 1 affiché" : "Plan 2 affiché");
+}
+$("#p1").onclick = () => choisirPlan(1);
+$("#p2").onclick = () => choisirPlan(2);
 $("#v2").onclick = () => { S.view = "2d"; T.on = false; render(); };
 $("#v3").onclick = () => { S.view = "3d"; S.editMode = false; render(); start3D(); };
 $("#editBtn").onclick = () => { S.editMode = !S.editMode; S.armed = null; S.wallSel = null; S.draftMurs = null; if (S.editMode) S.sel = null; render(); };
@@ -1730,7 +1801,7 @@ $("#addRack").onclick = async () => {
   const data = { code: "A" + k, type: "etagere", zone: z ? z.id : "", w: 1, d: .5, h: 2, niveaux: 4,
     x: round1(z ? num(z.x) + Math.max(0, num(z.w) / 2 - .5) : (bounds().x0 + bounds().x1) / 2 - .5), y: round1(z ? num(z.y) + Math.max(0, num(z.d) / 2 - .25) : (bounds().y0 + bounds().y1) / 2 - .25) };
   S.tool = "etageres";
-  const ref = db.collection("racks").doc();
+  const ref = db.collection(C().racks).doc();
   if (await write(() => ref.set(data))) { S.racks.set(ref.id, { id: ref.id, ...data }); S.sel = ref.id; S.rackEdit = true; S.form = null; render(); toast("Étagère " + data.code + " ajoutée : glissez-la à sa place"); }
 };
 
@@ -1976,14 +2047,21 @@ async function boot() {
   if (!db) { S.offline = true; render(); return; }
   try { user = await claude.use("user"); } catch (_) { user = null; }
   if (user) { try { uid = await user.id(); const c = await user.can("data.write"); if (c === false) S.canWrite = false; } catch (_) {} }
-  db.doc("config/batiment").onSnapshot({ includeMetadataChanges: true }, s => { const cache = !!(s.metadata && s.metadata.fromCache); if (s.exists || !cache) { S.config = s.exists ? s.data() : null; S.loaded.config = true; S.configServeur = !cache; } changed(); }, dbErr);
+  for (const n of [1, 2]) {
+    const p = P[n], ch = CHEMINS[n], maj = () => { if (n === PLAN) appliquerPlan(); changed(); };
+    // Plan 2 : si les règles de la base ne l'autorisent pas encore, on le signale dans le Plan 2 seulement
+    const err = e => { if (n === 2 && e && e.code === "permission-denied") { p.refus = true; p.loaded.config = p.loaded.racks = p.loaded.items = true; maj(); return; } dbErr(e); };
+    db.doc(ch.bat).onSnapshot({ includeMetadataChanges: true }, s => { const cache = !!(s.metadata && s.metadata.fromCache); if (s.exists || !cache) { p.config = s.exists ? s.data() : null; p.loaded.config = true; p.configServeur = !cache; } maj(); }, err);
+    db.collection(ch.racks).onSnapshot(s => { s.docs.forEach(d => { const t = d.data().type; if ((t === "chien" || t === "lapin") && d.ref) d.ref.delete().catch(() => {}); }); p.racks = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }]).filter(([, r]) => r.type !== "chien" && r.type !== "lapin")); p.loaded.racks = true; maj(); }, err);
+    db.collection(ch.items).onSnapshot(s => { p.items = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); p.loaded.items = true; maj(); }, err);
+  }
   setTimeout(() => { if (!S.loaded.config) { S.lent = true; changed(); } }, 8000);
-  db.collection("racks").onSnapshot(s => { s.docs.forEach(d => { const t = d.data().type; if ((t === "chien" || t === "lapin") && d.ref) d.ref.delete().catch(() => {}); }); S.racks = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }]).filter(([, r]) => r.type !== "chien" && r.type !== "lapin")); S.loaded.racks = true; changed(); }, dbErr);
-  db.collection("items").onSnapshot(s => { S.items = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); S.loaded.items = true; changed(); }, dbErr);
 }
 window.__twin = { S, get db() { return db; }, get uid() { return uid; }, get user() { return user; }, rackName, toast, el, listeners: [],
-  // Depuis une visite : montrer le lot en rouge sur le plan
-  montrerLot: lot => montrer({ nom: String(lot) }) };
+  // Plan 1 (plan actuel) : seule source des emplacements pour les visites, quel que soit le plan affiché
+  P1: { get config() { return P[1].config; }, get racks() { return P[1].racks; }, get items() { return P[1].items; }, get loaded() { return P[1].loaded; } },
+  // Depuis une visite : montrer le lot en rouge sur le plan (toujours le Plan 1)
+  montrerLot: lot => { if (PLAN !== 1) choisirPlan(1); montrer({ nom: String(lot) }); } };
 boot();
 setInterval(() => { if (!S.sel && !S.editMode && !document.activeElement?.matches?.("input,select,textarea")) renderPanel(); }, 60000);
 })();
@@ -2014,7 +2092,7 @@ const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ
 /* ---- Catalogue des lots, lu dans la base existante ---- */
 let catMemo = null;
 function catalog() {
-  const S = T.S;
+  const S = T.P1; // emplacements : toujours le Plan 1
   if (catMemo && catMemo.items === S.items && catMemo.racks === S.racks) return catMemo.m; // recalculé seulement si les lots ou emplacements changent
   const m = new Map(); catMemo = { items: S.items, racks: S.racks, m };
   for (const it of S.items.values()) {
@@ -2100,7 +2178,7 @@ function start() {
 T.exportAll = async () => {
   if (!V.loaded) { toast("Les visites sont encore en chargement, réessayez dans un instant.", true); return; }
   const strip = m => Object.fromEntries([...m.values()].map(({ id, ...d }) => [id, d]));
-  const S = T.S;
+  const S = T.P1; // export : le Plan 1 (plan de référence)
   const data = { format: "jumeau-batiment", version: 1, exporte: new Date().toISOString(),
     collections: { config: S.config ? { batiment: S.config } : {}, racks: strip(S.racks), items: strip(S.items), visites: strip(V.list) } };
   const n = Object.values(data.collections).reduce((s, c) => s + Object.keys(c).length, 0);
@@ -2484,8 +2562,8 @@ const jourDe = iso => new Date(iso).toLocaleDateString("sv-SE");
 const jourLong = j => { const s = new Date(j + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); return s[0].toUpperCase() + s.slice(1); };
 /* ---- Boîtes vues : le client regarde une caisse ou une boîte entière (lots rangés par boîte dans le plan) ----
    La visite garde boites: [{ b (fiche de la boîte), nom, lotDe, lotA, n, place, ajoute, vu }] ; une boîte vue = tous ses lots vus. */
-const caissesDuPlan = () => [...T.S.items.values()].filter(it => it.lotDe != null && it.lotA != null).map(it => {
-  const r = T.S.racks.get(it.rackId);
+const caissesDuPlan = () => [...T.P1.items.values()].filter(it => it.lotDe != null && it.lotA != null).map(it => {
+  const r = T.P1.racks.get(it.rackId);
   return { b: it.id, nom: it.nom || "Boîte", lotDe: +it.lotDe, lotA: +it.lotA, n: Array.isArray(it.lots) ? it.lots.length : +it.lotA - +it.lotDe + 1, place: r ? T.rackName(r) + ((r.niveaux | 0) > 1 ? ` · étage ${it.niveau}` : "") : "" };
 }).sort((a, b) => a.place.localeCompare(b.place, "fr", { numeric: true }) || a.lotDe - b.lotDe);
 const nomCourt = x => String(x.nom || "Boîte").split(" · ")[0];
@@ -2639,7 +2717,7 @@ async function histLots(vt, vs) {
   const nVuDe = k => (par.get(k) || []).filter(x => x.l.vu).length;
   // Lots couverts par une boîte vue en entier (par n'importe quel client de la vente) : ils comptent comme vus
   const couverts = new Set();
-  for (const v of vs) for (const x of v.boites || []) if (x.vu) { const it = T.S.items.get(x.b); for (const l of (it && Array.isArray(it.lots) ? it.lots : Array.from({ length: x.lotA - x.lotDe + 1 }, (_, i) => x.lotDe + i))) couverts.add(String(l)); }
+  for (const v of vs) for (const x of v.boites || []) if (x.vu) { const it = T.P1.items.get(x.b); for (const l of (it && Array.isArray(it.lots) ? it.lots : Array.from({ length: x.lotA - x.lotDe + 1 }, (_, i) => x.lotDe + i))) couverts.add(String(l)); }
   const jamais = () => [...new Set([...par.keys(), ...(cat.fichier ? [...cat.keys()] : [])])].filter(k => !nVuDe(k) && !couverts.has(String(k))).sort(ordreLot);
   let liste, compte;
   const ligneClient = ({ v, l, qui }) => {
