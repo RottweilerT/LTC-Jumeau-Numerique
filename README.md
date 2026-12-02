@@ -1,6 +1,6 @@
 # LTC – Jumeau numérique du bâtiment
 
-Plan 2D/3D du bâtiment avec les armoires, coffres, tables, roulettes et les lots rangés à chaque niveau, plus l'onglet **Visites clients** (lots à présenter, cochage en direct, compte rendu PDF signé).
+Plan 2D/3D du bâtiment avec les armoires, coffres, tables, roulettes et les lots rangés à chaque niveau, plus l'onglet **Visites clients** (lots à présenter, cochage en direct, compte rendu PDF signé) et l'onglet **Listings** (base à part des listings Excel des ventes).
 
 - Site : https://rottweilert.github.io/LTC-Jumeau-Numerique/ (GitHub Pages, mis à jour à chaque modification de la branche `main`).
 - Données partagées : Firebase Firestore (projet `ltc-jumeau-numerique`). La configuration est dans `firebase-config.js`.
@@ -16,6 +16,7 @@ Plan 2D/3D du bâtiment avec les armoires, coffres, tables, roulettes et les lot
 | `racks` | Un document par emplacement (armoire, coffre, table, bureau, roulette, sol…) |
 | `items` | Un document par lot rangé (ou par niveau quand un lot occupe plusieurs niveaux) |
 | `visites` | Une visite client par document : vente où elle est rangée, lots à présenter, heures de présentation, historique, signature |
+| `config/listings` + `config/listing_<n°>_<k>` | Onglet **Listings** : index des listings des ventes (n°, vente, mois, année, type, formats) et leurs lots par morceaux de 1 500 (`l` n° de lot, `r` réf., `u` format, `q` quantité). Base à part : ne crée aucune vente et ne range aucun lot |
 | `personnes` | Profils des utilisateurs (choisis ou créés sur la page de connexion, gardés sur chaque appareil) |
 
 ## Modifier le code
@@ -26,3 +27,11 @@ L'application est dans `src/app.html`, le pont vers Firebase dans `src/shim.js`.
 
 - **Sauvegarde de la base** : chaque nuit, copie chiffrée de toute la base dans `sauvegarde/base.json.enc` (secret du dépôt `SAUVEGARDE_CLE` requis).
 - **Restaurer la base** : remet une sauvegarde dans Firebase (taper RESTAURER pour confirmer).
+
+## Onglet Listings
+
+- « Importer des listings… » : un ou plusieurs fichiers `Listing_<n°>_<vente>-<mois>-<année>.xlsx` (ex. `Listing_71_VSO-246-Decembre-2026.xlsx`). Le nom donne le n° du listing, la vente (VSO, VEI, VS-xxx = à la pièce, bleu ; VColl = collection, jaune ; SA-xx = Suisse), le mois et l'année. Colonnes lues : Numéro de lot, Référence du lot, Nom de l'emballage, Quantité. Un listing réimporté avec le même n° remplace l'ancien.
+- Lots sans n° de lot (listings de ventes futures) : gardés avec leur réf.
+- « Chercher dans tous les listings » : n° de lot ou réf. exacts → toutes les lignes de tous les listings (historique d'un lot repassé de vente en vente), avec son emplacement dans le jumeau (par la réf., sinon par le n°) et le bouton Plan.
+- Détail d'un listing : filtre par format et par n°, suppression avec confirmation.
+- Connecteur Claude : outil `listings` (lecture seule).

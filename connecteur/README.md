@@ -7,6 +7,7 @@ Ce connecteur permet de poser des questions sur le jumeau numérique **directeme
 - « Quelles ventes sont en cours ou à venir ? »
 - « Quels lots le client n° 4 de la VO246 a-t-il vus ou pas encore vus ? »
 - « Quelles fiches sont à réimprimer pour la vente de décembre ? »
+- « Dans quels listings est passée la réf. 165903 ? », « Combien de SF dans le listing 71 ? »
 
 ## Ce qu'il fait, et ce qu'il ne fait pas
 
@@ -65,6 +66,7 @@ Les outils disponibles :
 | `clients_vente` | Les clients d'une vente, par n° |
 | `visite_client` | Ce qu'un client (par n°) a vu ou pas encore vu |
 | `fiches_a_reimprimer` | Les fiches à réimprimer pour une vente |
+| `listings` | Les listings des ventes (onglet Listings) : liste, détail, dans quels listings figure un lot ou une réf. |
 
 Les données sont relues au plus toutes les 60 secondes : une modification faite dans l'appli apparaît dans la minute.
 

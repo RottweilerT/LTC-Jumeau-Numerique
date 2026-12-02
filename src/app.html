@@ -521,6 +521,12 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
   .login-del{font-size:12px;padding:0 10px}
 }
 .login-del{border-color:transparent;background:none}
+/* Onglet Listings : bleu = vente à la pièce, jaune = vente collection */
+.chip-s.lst-piece{background:color-mix(in srgb,#2F6FD6 18%,transparent);color:#2F6FD6}
+.chip-s.lst-collection{background:color-mix(in srgb,#E0A800 22%,transparent);color:#A87B00}
+.chip-s.lst-suisse{background:color-mix(in srgb,#C0392B 16%,transparent);color:#C0392B}
+.vitem.lst-piece{border-left:5px solid #2F6FD6}.vitem.lst-collection{border-left:5px solid #E0A800}.vitem.lst-suisse{border-left:5px solid #C0392B}
+.lst-table td.err,.fv td.err{color:var(--danger)}
 </style>
 
 <div class="app" id="app">
@@ -530,6 +536,7 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
     <div class="seg tabs" role="tablist" aria-label="Onglets">
       <button id="tabPlan" role="tab" aria-pressed="true">Plan</button>
       <button id="tabVis" role="tab" aria-pressed="false">Visites clients</button>
+      <button id="tabList" role="tab" aria-pressed="false">Listings</button>
       <button id="tabNotes" role="tab" aria-pressed="false">Notes</button>
     </div>
     <div class="seg plan-only plans" role="group" aria-label="Plan affiché">
@@ -574,6 +581,7 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
     <aside class="panel" id="panel" aria-live="polite"></aside>
   </div>
   <section class="visits" id="visits" hidden></section>
+  <section class="visits" id="listings" hidden></section>
   <section class="visits notes" id="notes" hidden>
     <div class="vhead"><h2>Notes</h2><span class="vmeta" id="notesEtat"></span></div>
     <textarea id="notesTxt" class="notes-txt" placeholder="Texte libre, partagé avec toute l'équipe et enregistré automatiquement." spellcheck="true"></textarea>
@@ -2005,18 +2013,22 @@ function setMode(m) {
   $("#tabPlan").setAttribute("aria-pressed", m === "plan");
   $("#tabVis").setAttribute("aria-pressed", m === "visites");
   $("#tabNotes").setAttribute("aria-pressed", m === "notes");
+  $("#tabList").setAttribute("aria-pressed", m === "listings");
+  $("#listings").hidden = m !== "listings";
   $("#visits").hidden = m !== "visites";
   $("#notes").hidden = m !== "notes";
   if (m === "notes") notesStart();
   if (m !== "plan") $("#retourVisite").hidden = true;
   try { localStorage.setItem("onglet", m); } catch (_) {}
   if (m === "visites") { start(); render(); }
+  else if (m === "listings") listingsRender();
   else window.dispatchEvent(new Event("resize"));
   pushNav();
 }
 $("#tabPlan").onclick = () => setMode("plan");
 $("#tabVis").onclick = () => setMode("visites");
 $("#tabNotes").onclick = () => setMode("notes");
+$("#tabList").onclick = () => setMode("listings");
 
 /* ---- Onglet Notes (provisoire) : un texte libre partagé, dans config/notes ---- */
 let notesSub = false, notesSale = false, notesT = null;
@@ -3388,8 +3400,216 @@ function centreImpression(venteId) {
   document.body.append(m); dessiner();
 }
 
+/* ================= Listings des ventes =================
+   Base à part : les listings Excel des ventes (Listing_<n°>_<code>-<n° de vente>-<mois>-<année>.xlsx),
+   gardés pour que le jumeau les connaisse. Ils ne créent aucune vente, ne rangent aucun lot
+   et ne modifient ni le plan ni les visites.
+   Stockage : config/listings { liste: { <n°>: { nom, code, venteNo, mois, annee, type, n, parts, formats, sansNumero, t, par } } }
+              config/listing_<n°>_<k> { listing, t, lots: [{ l, r, u, q }] } (morceaux de 1 500 lots). */
+const L = { meta: new Map(), lots: new Map(), sub: false, charge: false, cur: null, q: "", fq: "", fmt: "", lim: 300 };
+const MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+const MOIS_AFF = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const listingsDoc = () => T.db.doc("config/listings");
+const partDoc = (n, k) => T.db.doc(`config/listing_${n}_${k}`);
+const nf = n => Number(n || 0).toLocaleString("fr-FR");
+// Nom du fichier → n° de listing, code de la vente, n° de vente, mois, année, type
+function lireNom(nom) {
+  const base = String(nom).replace(/\.[a-z0-9]+$/i, "").replace(/^[0-9a-f]{8}-(?=Listing_)/i, "");
+  const m = /^Listing_(\d+)_(.+)-([A-Za-zÀ-ÿ]+)-(\d{4})$/i.exec(base);
+  if (!m) return null;
+  const mi = MOIS.indexOf(norm(m[3])); if (mi < 0) return null;
+  const vente = m[2], code = vente.split("-")[0].toUpperCase(), venteNo = vente.slice(code.length).replace(/^-/, "");
+  const type = code === "VCOLL" ? "collection" : code === "SA" ? "suisse" : "piece";
+  const codeAff = code === "VCOLL" ? "VColl" : code;
+  return { num: m[1], nom: base, code: codeAff, venteNo, vente: venteNo ? `${codeAff} ${venteNo}` : codeAff, mois: mi + 1, annee: +m[4], type };
+}
+const LIB_TYPE = { piece: "Vente à la pièce", collection: "Vente collection", suisse: "Vente en Suisse" };
+const DESC_CODE = { VSO: "Vente sur offres", VEI: "Vente express internet", VS: "Vente spéciale", VCOLL: "Vente collection", SA: "Stamp Auction (Suisse)" };
+const titreListing = x => `${x.vente} · ${MOIS_AFF[x.mois - 1]} ${x.annee}`;
+const ordreListing = (a, b) => (b.annee * 12 + b.mois) - (a.annee * 12 + a.mois) || (+b.num - +a.num);
+// Lecture d'un listing Excel : mêmes colonnes que le fichier des lots d'une vente (n° de lot, réf., format, quantité)
+async function lireListing(f) {
+  if (!window.XLSX) throw new Error("Le lecteur Excel n'a pas pu se charger. Rechargez la page.");
+  const wb = window.XLSX.read(await f.arrayBuffer(), { type: "array" });
+  const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" }).filter(r => r && r.some(c => String(c ?? "").trim() !== ""));
+  if (rows.length < 2) throw new Error("fichier vide");
+  const hn = rows[0].map(h => norm(h).trim()), col = {};
+  for (const [k, , test] of CHAMPS_FICHIER) { const i = hn.findIndex((h, j) => h && test(h) && !Object.values(col).includes(j)); if (i >= 0) col[k] = i; }
+  if (col.l == null && col.r == null) throw new Error("colonnes « Numéro de lot » et « Référence du lot » introuvables");
+  const lots = [], vus = new Set(), formats = {}; let dbl = 0, sansNumero = 0;
+  for (const row of rows.slice(1)) {
+    const l = col.l != null ? String(row[col.l] ?? "").trim().replace(/\s+/g, "").toUpperCase() : "";
+    const r = col.r != null ? String(row[col.r] ?? "").trim() : "";
+    if (!l && !r) continue;
+    const cle = l || "r" + r; if (vus.has(cle)) { dbl++; continue; } vus.add(cle);
+    const u = col.u != null ? String(row[col.u] ?? "").trim() : "", q = col.q != null ? parseInt(String(row[col.q] ?? "").replace(/\D+/g, ""), 10) || 0 : 0;
+    const x = {}; if (l) x.l = l; else sansNumero++; if (r) x.r = r; if (u) x.u = u; if (q) x.q = q;
+    lots.push(x); formats[u || "—"] = (formats[u || "—"] || 0) + 1;
+  }
+  return { lots, formats, dbl, sansNumero };
+}
+async function enregistrerListing(info, res) {
+  const T_ = 1500, parts = Math.max(1, Math.ceil(res.lots.length / T_)), t = new Date().toISOString();
+  for (let k = 0; k < parts; k++) await partDoc(info.num, k).set({ listing: info.num, t, lots: res.lots.slice(k * T_, (k + 1) * T_) });
+  const avant = L.meta.get(info.num)?.parts || 0;
+  for (let k = parts; k < avant; k++) await partDoc(info.num, k).delete();
+  const meta = { nom: info.nom, code: info.code, venteNo: info.venteNo, vente: info.vente, mois: info.mois, annee: info.annee, type: info.type, n: res.lots.length, parts, formats: res.formats, sansNumero: res.sansNumero, t, par: window.__profil?.().nom || "" };
+  await listingsDoc().set({ liste: { [info.num]: meta } }, { merge: true });
+  L.meta.set(info.num, { num: info.num, ...meta }); L.lots.set(info.num, { t, lots: res.lots });
+}
+async function supprimerListing(num) {
+  const m = L.meta.get(num);
+  for (let k = 0; k < (m?.parts || 1); k++) await partDoc(num, k).delete();
+  await listingsDoc().update({ ["liste." + num]: firebase.firestore.FieldValue.delete() });
+  L.meta.delete(num); L.lots.delete(num);
+}
+// Chargement : l'index en direct, les lots d'un listing seulement s'il est nouveau ou réimporté
+function listingsStart() {
+  if (L.sub || !T.db) return; L.sub = true;
+  listingsDoc().onSnapshot(async s => {
+    const l = (s.exists && s.data().liste) || {};
+    L.meta = new Map(Object.entries(l).filter(([, x]) => x && x.nom).map(([num, x]) => [num, { num, ...x }]));
+    for (const num of [...L.lots.keys()]) if (!L.meta.has(num)) L.lots.delete(num);
+    const a = [...L.meta.values()].filter(m => L.lots.get(m.num)?.t !== m.t);
+    await Promise.all(a.map(async m => {
+      try {
+        const ps = await Promise.all(Array.from({ length: m.parts || 1 }, (_, k) => partDoc(m.num, k).get()));
+        L.lots.set(m.num, { t: m.t, lots: ps.flatMap(p => (p.exists && p.data().lots) || []) });
+      } catch (_) {}
+    }));
+    L.charge = true; L.index = null; if (V.mode === "listings") listingsRender();
+  }, () => { L.charge = true; L.err = true; if (V.mode === "listings") listingsRender(); });
+}
+// Index de recherche : n° de lot et réf. → lignes de tous les listings
+function indexListings() {
+  if (L.index) return L.index;
+  const parL = new Map(), parR = new Map();
+  for (const [num, { lots }] of L.lots) { const m = L.meta.get(num); if (!m) continue;
+    for (const x of lots) { const e = { m, x };
+      if (x.l) (parL.get(x.l) || parL.set(x.l, []).get(x.l)).push(e);
+      if (x.r) (parR.get(x.r) || parR.set(x.r, []).get(x.r)).push(e); } }
+  return (L.index = { parL, parR });
+}
+// Rangement dans le jumeau (Plan 1) : par la réf. si elle y est connue, sinon par le n° de lot
+function rangement(x) {
+  const cat = catalog();
+  if (x.r) { if (!L.refs || L.refs.cat !== cat) { L.refs = { cat, m: new Map() }; for (const e of cat.values()) if (e.idlot) L.refs.m.set(String(e.idlot), e); } const e = L.refs.m.get(String(x.r)); if (e) return { e, par: "réf." }; }
+  if (x.l) { const e = cat.get(String(x.l)); if (e && (!x.r || !e.idlot)) return { e, par: "n° de lot" }; }
+  return null;
+}
+function celluleRangement(x) {
+  const g = rangement(x);
+  if (!g) return el("td", { class: "vmeta", text: "Non rangé dans le jumeau" });
+  return el("td", {}, el("div", { class: "vacts" }, el("span", { text: g.e.locs.join(" · ") }), boutonPlan(g.e.lot)), g.par === "n° de lot" ? el("div", { class: "sub", text: "trouvé par le n° de lot" }) : null);
+}
+function puce(m) { return el("span", { class: "chip-s lst-" + m.type, text: LIB_TYPE[m.type] || m.type }); }
+function chercher(q) {
+  q = String(q || "").trim().replace(/\s+/g, "").toUpperCase(); if (!q) return [];
+  const { parL, parR } = indexListings(), out = [], vus = new Set();
+  for (const e of [...(parR.get(q) || []), ...(parL.get(q) || [])]) { const k = e.m.num + "|" + (e.x.l || "") + "|" + (e.x.r || ""); if (!vus.has(k)) { vus.add(k); out.push(e); } }
+  return out.sort((a, b) => ordreListing(a.m, b.m));
+}
+function tableLots(lignes, avecListing) {
+  return el("div", { class: "vtable-wrap" }, el("table", { class: "vtable lst-table" },
+    el("thead", {}, el("tr", {}, [avecListing ? "Listing" : null, "N° de lot", "Réf.", "Format", "Qté", "Dans le jumeau"].filter(Boolean).map(h => el("th", { text: h })))),
+    el("tbody", {}, lignes.map(({ m, x }) => el("tr", {},
+      avecListing ? el("td", {}, el("button", { class: "btn small", type: "button", text: `#${m.num} · ${titreListing(m)}`, onclick: () => { L.cur = m.num; L.fq = ""; L.fmt = ""; L.lim = 300; listingsRender(); } })) : null,
+      el("td", { class: "lotno", text: x.l || "—" }), el("td", { class: "sub", text: x.r || "" }), el("td", { text: x.u || "—" }), el("td", { text: x.q ? String(x.q) : "" }), celluleRangement(x))))));
+}
+function importerListings() {
+  const st = { files: [], busy: false, fait: 0 };
+  modale("Importer des listings", close => {
+    const zone = el("div", { class: "fv" });
+    const fi = el("input", { type: "file", multiple: true, accept: ".xlsx,.xls,.xlsm,.ods", style: "display:none", "aria-label": "Fichiers des listings" });
+    const dessiner = () => {
+      const ok = st.files.filter(f => f.info && f.res);
+      zone.replaceChildren(
+        el("p", { class: "hint", text: "Choisissez un ou plusieurs listings (Listing_<n°>_<vente>-<mois>-<année>.xlsx). Ils sont gardés à part : aucune vente n'est créée et aucun lot n'est rangé. Un listing déjà présent avec le même n° est remplacé." }),
+        el("div", { class: "vacts" }, el("button", { class: "btn primary", type: "button", text: st.files.length ? "Choisir d'autres fichiers…" : "Choisir les fichiers Excel…", disabled: st.busy, onclick: () => fi.click() })),
+        st.files.length ? el("div", { class: "vtable-wrap" }, el("table", { class: "vtable" }, el("thead", {}, el("tr", {}, ["N°", "Vente", "Mois", "Lots", "Contrôle"].map(h => el("th", { text: h })))),
+          el("tbody", {}, st.files.map(f => el("tr", {},
+            el("td", { class: "lotno", text: f.info ? "#" + f.info.num : "?" }),
+            el("td", {}, f.info ? [el("div", { text: f.info.vente }), el("div", { class: "sub", text: f.nom })] : el("div", { class: "sub", text: f.nom })),
+            el("td", { text: f.info ? `${MOIS_AFF[f.info.mois - 1]} ${f.info.annee}` : "" }),
+            el("td", { text: f.res ? nf(f.res.lots.length) : "" }),
+            el("td", { class: f.err ? "err" : "vmeta", text: f.err || [f.res.sansNumero ? `${nf(f.res.sansNumero)} sans n° de lot (réf. seule)` : "", f.res.dbl ? `${f.res.dbl} doublon${f.res.dbl > 1 ? "s" : ""} ignoré${f.res.dbl > 1 ? "s" : ""}` : "", L.meta.has(f.info.num) ? "remplace le listing existant" : "nouveau"].filter(Boolean).join(" · ") })))))) : null,
+        st.files.length ? el("div", { class: "vacts" }, el("button", { class: "btn primary big", type: "button", disabled: !ok.length || st.busy, text: st.busy ? `Enregistrement… ${st.fait}/${ok.length}` : `Enregistrer ${ok.length} listing${ok.length > 1 ? "s" : ""}`, onclick: () => enregistrer(ok) }),
+          el("button", { class: "btn big", type: "button", text: "Annuler", disabled: st.busy, onclick: close })) : null);
+    };
+    fi.addEventListener("change", async () => {
+      const fs = [...fi.files]; fi.value = "";
+      for (const f of fs) {
+        const e = { nom: f.name, info: lireNom(f.name) };
+        if (!e.info) e.err = "Nom non reconnu (attendu : Listing_<n°>_<vente>-<mois>-<année>.xlsx)";
+        else { try { e.res = await lireListing(f); } catch (x) { e.err = "Lecture impossible : " + (x.message || x); } }
+        st.files = st.files.filter(g => !(g.info && e.info && g.info.num === e.info.num)).concat([e]);
+      }
+      st.files.sort((a, b) => (+(a.info?.num) || 0) - (+(b.info?.num) || 0)); dessiner();
+    });
+    async function enregistrer(ok) {
+      st.busy = true; st.fait = 0; dessiner();
+      try { for (const f of ok) { await enregistrerListing(f.info, f.res); st.fait++; dessiner(); }
+        L.index = null; toast(`${ok.length} listing${ok.length > 1 ? "s" : ""} enregistré${ok.length > 1 ? "s" : ""}`); close(); listingsRender();
+      } catch (_) { st.busy = false; dessiner(); toast(`Enregistrement interrompu après ${st.fait} listing(s). Vérifiez la connexion puis recommencez.`, true); }
+    }
+    dessiner();
+    return [fi, zone];
+  });
+}
+function vueListing(m) {
+  const d = L.lots.get(m.num), lots = d ? d.lots : [];
+  const fq = L.fq.trim().replace(/\s+/g, "").toUpperCase();
+  const vis = lots.filter(x => (!L.fmt || (x.u || "—") === L.fmt) && (!fq || (x.l || "").includes(fq) || (x.r || "").includes(fq)));
+  const fmts = Object.entries(m.formats || {}).sort((a, b) => b[1] - a[1]);
+  const fI = el("input", { type: "search", value: L.fq, placeholder: "Filtrer par n° de lot ou réf.", "aria-label": "Filtrer les lots du listing", style: "flex:1;min-width:200px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px" });
+  fI.addEventListener("input", () => { L.fq = fI.value; L.lim = 300; const p = fI.selectionStart; listingsRender(); const n = $("#listings input[type=search]"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  let arme = false;
+  const sup = el("button", { class: "btn danger", type: "button", text: "Supprimer ce listing", onclick: async e => {
+    if (!arme) { arme = true; e.target.textContent = "Confirmer : supprimer le listing"; e.target.classList.add("armed"); return; }
+    try { await supprimerListing(m.num); L.cur = null; L.index = null; toast(`Listing #${m.num} supprimé`); listingsRender(); } catch (_) { toast("Suppression impossible. Vérifiez la connexion.", true); } } });
+  return [
+    el("div", { class: "vacts" }, el("button", { class: "btn", type: "button", text: "← Tous les listings", onclick: () => { L.cur = null; listingsRender(); } })),
+    el("div", { class: "vcard" },
+      el("div", { class: "vhead" }, el("h2", { text: `#${m.num} · ${titreListing(m)}` }), puce(m)),
+      el("p", { class: "vmeta", text: `${DESC_CODE[m.code.toUpperCase()] || m.code}${m.venteNo ? " n° " + m.venteNo : ""} · ${nf(m.n)} lots${m.sansNumero ? ` (dont ${nf(m.sansNumero)} sans n° de lot : repérés par leur réf.)` : ""} · fichier ${m.nom}.xlsx · importé le ${fDT(m.t)}${m.par ? " par " + m.par : ""}` }),
+      el("div", { class: "filters", role: "group", "aria-label": "Format" }, el("button", { type: "button", "aria-pressed": !L.fmt, text: `Tous (${nf(m.n)})`, onclick: () => { L.fmt = ""; L.lim = 300; listingsRender(); } }),
+        fmts.map(([f, n]) => el("button", { type: "button", "aria-pressed": L.fmt === f, text: `${f} (${nf(n)})`, onclick: () => { L.fmt = L.fmt === f ? "" : f; L.lim = 300; listingsRender(); } }))),
+      el("div", { class: "vacts" }, fI)),
+    !d ? el("p", { class: "hint", text: "Chargement des lots…" }) : vis.length ? tableLots(vis.slice(0, L.lim).map(x => ({ m, x })), false) : el("p", { class: "hint", text: "Aucun lot ne correspond." }),
+    vis.length > L.lim ? el("div", { class: "vacts" }, el("span", { class: "vmeta", text: `${nf(L.lim)} lots affichés sur ${nf(vis.length)}` }), el("button", { class: "btn", type: "button", text: "Afficher 300 de plus", onclick: () => { L.lim += 300; listingsRender(); } })) : null,
+    el("div", { class: "vacts" }, el("span", { class: "sp" }), sup)];
+}
+function vueListings() {
+  const tous = [...L.meta.values()].sort(ordreListing);
+  const qI = el("input", { type: "search", value: L.q, placeholder: "N° de lot ou réf. à 6 chiffres", "aria-label": "Chercher dans tous les listings", inputmode: "numeric", style: "flex:1;min-width:200px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px" });
+  qI.addEventListener("input", () => { L.q = qI.value; const p = qI.selectionStart; listingsRender(); const n = $("#listings input[type=search]"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  const res = L.q.trim() ? chercher(L.q) : null;
+  const total = tous.reduce((s, m) => s + (m.n || 0), 0);
+  return [
+    el("div", { class: "vhead" }, el("h2", { text: "Listings des ventes" }), el("span", { class: "vmeta", text: tous.length ? `${tous.length} listing${tous.length > 1 ? "s" : ""} · ${nf(total)} lots` : "" }),
+      el("button", { class: "btn primary", type: "button", text: "Importer des listings…", onclick: importerListings })),
+    el("p", { class: "hint", text: "Base à part : le jumeau connaît ces listings pour les recherches, sans créer de vente ni ranger de lot." }),
+    el("div", { class: "vcard" }, el("b", { text: "Chercher dans tous les listings" }), el("div", { class: "vacts" }, qI),
+      res ? (res.length ? [el("p", { class: "vmeta", text: `${res.length} ligne${res.length > 1 ? "s" : ""} dans ${new Set(res.map(e => e.m.num)).size} listing${new Set(res.map(e => e.m.num)).size > 1 ? "s" : ""}` }), tableLots(res.slice(0, 200), true)]
+        : el("p", { class: "hint", text: "Ce numéro n'est dans aucun listing (n° de lot ou réf. exacts)." })) : null),
+    !tous.length ? el("p", { class: "hint", text: L.charge ? "Aucun listing pour l'instant : « Importer des listings… »." : "Chargement des listings…" }) :
+    el("div", { class: "vlist" }, tous.map(m => el("button", { class: "vitem lst-item lst-" + m.type, type: "button", onclick: () => { L.cur = m.num; L.fq = ""; L.fmt = ""; L.lim = 300; listingsRender(); } },
+      el("span", { class: "vmeta", text: `Listing #${m.num}` }), el("b", { text: m.vente }), el("span", { text: `${MOIS_AFF[m.mois - 1]} ${m.annee}` }),
+      el("span", {}, puce(m)),
+      el("span", { class: "vmeta", text: `${nf(m.n)} lots · ` + Object.entries(m.formats || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => `${f} ${nf(n)}`).join(" · ") + (m.sansNumero ? " · sans n° de lot" : "") }))))];
+}
+function listingsRender() {
+  const root = $("#listings"); if (!root) return;
+  if (!T.db) { root.replaceChildren(el("h2", { text: "Listings des ventes" }), el("p", { class: "hint", text: "La base Firebase n'est pas disponible." })); return; }
+  listingsStart();
+  const m = L.cur && L.meta.get(L.cur);
+  if (L.cur && !m) L.cur = null;
+  root.replaceChildren(...(m ? vueListing(m) : vueListings()).filter(Boolean));
+}
+T.listings = { lireNom, chercher, L };
+
 let m0 = "plan"; try { m0 = localStorage.getItem("onglet") || "plan"; } catch (_) {}
-if (m0 === "visites" || m0 === "notes") setMode(m0); else { V.mode = V.mode || "plan"; pushNav(); }
+if (m0 === "visites" || m0 === "notes" || m0 === "listings") setMode(m0); else { V.mode = V.mode || "plan"; pushNav(); }
 const wait = setInterval(() => { if (T.db) { start(); if (V.mode === "notes") notesStart(); clearInterval(wait); } }, 300);
 })();
 </script>

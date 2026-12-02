@@ -8,5 +8,6 @@ module.exports = [
   require("./ventes"),
   require("./clients_vente"),
   require("./visite_client"),
-  require("./fiches_a_reimprimer")
+  require("./fiches_a_reimprimer"),
+  require("./listings")
 ];
