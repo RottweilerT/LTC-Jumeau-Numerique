@@ -29,7 +29,7 @@ let ok = 0, ko = 0; const verifier = (c, m) => { c ? ok++ : ko++; console.log((c
   await t("clients_vente", { vente: "999" }, x => x.includes("client n° 1") && x.includes("client n° 2") && x.includes("jamais imprimée"), "clients_vente : clients par n°");
   await t("visite_client", { vente: "offre 999", numero: 2 }, x => x.includes("52665") && x.includes("revu") && x.includes("Caisse 3") && x.includes("coin plié") && x.includes("53532"), "visite_client : vus, revus, boîte, annotation, pas encore vus");
   await t("fiches_a_reimprimer", { vente: "999" }, x => x.includes("Jamais imprimées (2)"), "fiches_a_reimprimer");
-  await t("listings", {}, x => x.includes("Listing #71 · VSO 246 · décembre 2026") && x.includes("vente collection"), "listings : liste");
+  await t("listings", {}, x => x.includes("Listing #71 · VSO 246 · vente du 08/12/2026") && x.includes("Listing #73 · VColl · juin 2026") && x.includes("vente collection"), "listings : liste");
   await t("listings", { numero: "165903" }, x => x.includes("Listing #85") && x.includes("Listing #73"), "listings : réf. présente dans plusieurs listings");
   await t("listings", { listing: "71", lots: true, format: "SF" }, x => x.includes("SF 1") && x.includes("50002"), "listings : détail et lots d'un format");
   const r = await outil("visite_client", { vente: "inexistante", numero: 1 }); verifier(r.err && r.texte.includes("Aucune vente"), "erreur claire si vente inconnue");

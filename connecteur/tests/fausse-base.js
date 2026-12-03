@@ -10,7 +10,7 @@ module.exports = () => ({ collections: {
     lots_vo_0: { lots: [{ l: "50740", r: "171753", u: "E", q: 1 }, { l: "50741", r: "171754", u: "Single lot", q: 1 }, { l: "52665", r: "159027", u: "B9", q: 1, d: "Monde entier" }, { l: "53532", r: "169610", u: "A", q: 5 }] },
     impressions: { lots: {} },
     listings: { liste: {
-      "71": { nom: "Listing_71_VSO-246-Decembre-2026", code: "VSO", venteNo: "246", vente: "VSO 246", mois: 12, annee: 2026, type: "piece", n: 3, parts: 1, formats: { "Single lot": 2, SF: 1 }, sansNumero: 0, t: "2026-12-03T00:00:00Z" },
+      "71": { nom: "Listing_71_VSO-246-Decembre-2026", code: "VSO", venteNo: "246", vente: "VSO 246", mois: 12, annee: 2026, date: "2026-12-08", type: "piece", n: 3, parts: 1, formats: { "Single lot": 2, SF: 1 }, sansNumero: 0, t: "2026-12-03T00:00:00Z" },
       "73": { nom: "Listing_73_VColl-Juin-2026", code: "VColl", venteNo: "", vente: "VColl", mois: 6, annee: 2026, type: "collection", n: 1, parts: 1, formats: { "Single lot": 1 }, sansNumero: 0, t: "2026-12-03T00:00:00Z" },
       "85": { nom: "Listing_85_VColl-Decembre-2026", code: "VColl", venteNo: "", vente: "VColl", mois: 12, annee: 2026, type: "collection", n: 1, parts: 1, formats: { "Single lot": 1 }, sansNumero: 0, t: "2026-12-03T00:00:00Z" } } },
     listing_71_0: { lots: [{ l: "50000", r: "172057", u: "Single lot", q: 1 }, { l: "50001", r: "172144", u: "Single lot", q: 1 }, { l: "50002", r: "172145", u: "SF", q: 1 }] },

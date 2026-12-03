@@ -3649,8 +3649,15 @@ function lireNom(nom) {
 }
 const LIB_TYPE = { piece: "Vente à la pièce", collection: "Vente collection", suisse: "Vente en Suisse" };
 const DESC_CODE = { VSO: "Vente sur offres", VEI: "Vente express internet", VS: "Vente spéciale", VCOLL: "Vente collection", SA: "Stamp Auction (Suisse)" };
-const titreListing = x => `${x.vente} · ${MOIS_AFF[x.mois - 1]} ${x.annee}`;
-const ordreListing = (a, b) => (b.annee * 12 + b.mois) - (a.annee * 12 + a.mois) || (+b.num - +a.num);
+const dateFr = d => d ? d.split("-").reverse().join("/") : "";
+const titreListing = x => `${x.vente} · ${x.date ? dateFr(x.date) : MOIS_AFF[x.mois - 1] + " " + x.annee}`;
+// Date de la vente si elle est indiquée, sinon le mois et l'année du nom du fichier
+const cleDate = x => x.date || `${x.annee}-${String(x.mois).padStart(2, "0")}-00`;
+const ordreListing = (a, b) => cleDate(b).localeCompare(cleDate(a)) || (+b.num - +a.num);
+async function dateListing(num, date) {
+  await listingsDoc().set({ liste: { [num]: { date: date || "" } } }, { merge: true });
+  const m = L.meta.get(num); if (m) m.date = date || "";
+}
 // Lecture d'un listing Excel : mêmes colonnes que le fichier des lots d'une vente (n° de lot, réf., format, quantité)
 async function lireListing(f) {
   if (!window.XLSX) throw new Error("Le lecteur Excel n'a pas pu se charger. Rechargez la page.");
@@ -3679,7 +3686,7 @@ async function enregistrerListing(info, res) {
   for (let k = parts; k < avant; k++) await partDoc(info.num, k).delete();
   const meta = { nom: info.nom, code: info.code, venteNo: info.venteNo, vente: info.vente, mois: info.mois, annee: info.annee, type: info.type, n: res.lots.length, parts, formats: res.formats, sansNumero: res.sansNumero, t, par: window.__profil?.().nom || "" };
   await listingsDoc().set({ liste: { [info.num]: meta } }, { merge: true });
-  L.meta.set(info.num, { num: info.num, ...meta }); L.lots.set(info.num, { t, lots: res.lots });
+  L.meta.set(info.num, { num: info.num, ...meta, date: L.meta.get(info.num)?.date || "" }); L.lots.set(info.num, { t, lots: res.lots });
 }
 async function supprimerListing(num) {
   const m = L.meta.get(num);
@@ -3787,6 +3794,8 @@ function vueListing(m) {
   const fmts = Object.entries(m.formats || {}).sort((a, b) => b[1] - a[1]);
   const fI = el("input", { type: "search", value: L.fq, placeholder: "Filtrer par n° de lot ou réf.", "aria-label": "Filtrer les lots du listing", style: "flex:1;min-width:200px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px" });
   fI.addEventListener("input", () => { L.fq = fI.value; L.lim = 300; const p = fI.selectionStart; listingsRender(); const n = $("#listings input[type=search]"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  const dI = el("input", { id: "lstDate", type: "date", value: m.date || "", style: "padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px" });
+  dI.addEventListener("change", async () => { try { await dateListing(m.num, dI.value); L.index = null; toast(dI.value ? `Date enregistrée : ${dateFr(dI.value)}` : "Date retirée"); listingsRender(); } catch (_) { toast("Date non enregistrée. Vérifiez la connexion.", true); } });
   let arme = false;
   const sup = el("button", { class: "btn danger", type: "button", text: "Supprimer ce listing", onclick: async e => {
     if (!arme) { arme = true; e.target.textContent = "Confirmer : supprimer le listing"; e.target.classList.add("armed"); return; }
@@ -3795,6 +3804,8 @@ function vueListing(m) {
     el("div", { class: "vacts" }, el("button", { class: "btn", type: "button", text: "← Tous les listings", onclick: () => { L.cur = null; listingsRender(); } })),
     el("div", { class: "vcard" },
       el("div", { class: "vhead" }, el("h2", { text: `#${m.num} · ${titreListing(m)}` }), puce(m)),
+      el("div", { class: "vacts" }, el("label", { class: "vmeta", for: "lstDate", text: "Date de la vente" }), dI,
+        el("span", { class: "vmeta", text: m.date ? "" : `non indiquée (fichier : ${MOIS_AFF[m.mois - 1]} ${m.annee})` })),
       el("p", { class: "vmeta", text: `${DESC_CODE[m.code.toUpperCase()] || m.code}${m.venteNo ? " n° " + m.venteNo : ""} · ${nf(m.n)} lots${m.sansNumero ? ` (dont ${nf(m.sansNumero)} sans n° de lot : repérés par leur réf.)` : ""} · fichier ${m.nom}.xlsx · importé le ${fDT(m.t)}${m.par ? " par " + m.par : ""}` }),
       el("div", { class: "filters", role: "group", "aria-label": "Format" }, el("button", { type: "button", "aria-pressed": !L.fmt, text: `Tous (${nf(m.n)})`, onclick: () => { L.fmt = ""; L.lim = 300; listingsRender(); } }),
         fmts.map(([f, n]) => el("button", { type: "button", "aria-pressed": L.fmt === f, text: `${f} (${nf(n)})`, onclick: () => { L.fmt = L.fmt === f ? "" : f; L.lim = 300; listingsRender(); } }))),
@@ -3818,7 +3829,7 @@ function vueListings() {
         : el("p", { class: "hint", text: "Ce numéro n'est dans aucun listing (n° de lot ou réf. exacts)." })) : null),
     !tous.length ? el("p", { class: "hint", text: L.charge ? "Aucun listing pour l'instant : « Importer des listings… »." : "Chargement des listings…" }) :
     el("div", { class: "vlist" }, tous.map(m => el("button", { class: "vitem lst-item lst-" + m.type, type: "button", onclick: () => { L.cur = m.num; L.fq = ""; L.fmt = ""; L.lim = 300; listingsRender(); } },
-      el("span", { class: "vmeta", text: `Listing #${m.num}` }), el("b", { text: m.vente }), el("span", { text: `${MOIS_AFF[m.mois - 1]} ${m.annee}` }),
+      el("span", { class: "vmeta", text: `Listing #${m.num}` }), el("b", { text: m.vente }), el("span", { text: m.date ? dateFr(m.date) : `${MOIS_AFF[m.mois - 1]} ${m.annee} · date à indiquer` }),
       el("span", {}, puce(m)),
       el("span", { class: "vmeta", text: `${nf(m.n)} lots · ` + Object.entries(m.formats || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => `${f} ${nf(n)}`).join(" · ") + (m.sansNumero ? " · sans n° de lot" : "") }))))];
 }

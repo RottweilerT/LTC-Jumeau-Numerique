@@ -4,8 +4,10 @@
    Avec « listing » : le détail d'un listing (formats, et ses lots si « lots » est demandé). */
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const TYPES = { piece: "vente à la pièce", collection: "vente collection", suisse: "vente en Suisse" };
-const titre = m => `Listing #${m.num} · ${m.vente || m.code} · ${MOIS[(m.mois || 1) - 1]} ${m.annee}`;
-const ordre = (a, b) => (b.annee * 12 + b.mois) - (a.annee * 12 + a.mois) || (+b.num - +a.num);
+const dateFr = d => d ? d.split("-").reverse().join("/") : "";
+const titre = m => `Listing #${m.num} · ${m.vente || m.code} · ${m.date ? "vente du " + dateFr(m.date) : MOIS[(m.mois || 1) - 1] + " " + m.annee}`;
+const cleDate = x => x.date || `${x.annee}-${String(x.mois).padStart(2, "0")}-00`;
+const ordre = (a, b) => cleDate(b).localeCompare(cleDate(a)) || (+b.num - +a.num);
 const fmtLot = x => `lot ${x.l || "—"} · réf. ${x.r || "—"} · ${x.u || "—"}${x.q && x.q !== 1 ? " × " + x.q : ""}`;
 function listings(d) {
   const l = (d.config.listings && d.config.listings.liste) || {};
@@ -14,7 +16,7 @@ function listings(d) {
 function lots(d, m) { const out = []; for (let k = 0; k < (m.parts || 1); k++) out.push(...(((d.config[`listing_${m.num}_${k}`] || {}).lots) || [])); return out; }
 function trouverListing(tous, q) {
   const s = String(q).trim().toLowerCase().replace(/^#/, "").replace(/^listing\s*/, "");
-  return tous.find(m => m.num === s) || tous.find(m => String(m.nom).toLowerCase().includes(s)) || tous.find(m => `${m.vente} ${MOIS[m.mois - 1]} ${m.annee}`.toLowerCase().includes(s));
+  return tous.find(m => m.num === s) || tous.find(m => String(m.nom).toLowerCase().includes(s)) || tous.find(m => `${m.vente} ${MOIS[m.mois - 1]} ${m.annee} ${dateFr(m.date)}`.toLowerCase().includes(s));
 }
 module.exports = {
   name: "listings",
