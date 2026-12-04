@@ -745,6 +745,13 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
   .login-del{font-size:12px;padding:0 10px}
 }
 .login-del{border-color:transparent;background:none}
+/* Créer les ventes depuis les listings : sur téléphone, une carte par listing */
+.lst-ventes td{vertical-align:top}
+@media (max-width:600px){
+  .lst-ventes thead{display:none}
+  .lst-ventes tr{display:grid;grid-template-columns:1fr auto;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .lst-ventes td{border:0;padding:0}
+}
 /* Onglet Listings : bleu = vente à la pièce, jaune = vente collection */
 .chip-s.lst-piece{background:color-mix(in srgb,#2F6FD6 18%,transparent);color:#2F6FD6}
 .chip-s.lst-collection{background:color-mix(in srgb,#E0A800 22%,transparent);color:#A87B00}
@@ -3804,6 +3811,7 @@ function vueListing(m) {
     el("div", { class: "vacts" }, el("button", { class: "btn", type: "button", text: "← Tous les listings", onclick: () => { L.cur = null; listingsRender(); } })),
     el("div", { class: "vcard" },
       el("div", { class: "vhead" }, el("h2", { text: `#${m.num} · ${titreListing(m)}` }), puce(m)),
+      (() => { const v = venteDuListing(m.num); return el("p", { class: "vmeta", text: v ? `Vente dans « Visites clients » : ${v.nom}` : "Pas encore de vente dans « Visites clients » (bouton « Créer les ventes… » de la liste des listings)." }); })(),
       el("div", { class: "vacts" }, el("label", { class: "vmeta", for: "lstDate", text: "Date de la vente" }), dI,
         el("span", { class: "vmeta", text: m.date ? "" : `non indiquée (fichier : ${MOIS_AFF[m.mois - 1]} ${m.annee})` })),
       el("p", { class: "vmeta", text: `${DESC_CODE[m.code.toUpperCase()] || m.code}${m.venteNo ? " n° " + m.venteNo : ""} · ${nf(m.n)} lots${m.sansNumero ? ` (dont ${nf(m.sansNumero)} sans n° de lot : repérés par leur réf.)` : ""} · fichier ${m.nom}.xlsx · importé le ${fDT(m.t)}${m.par ? " par " + m.par : ""}` }),
@@ -3822,8 +3830,9 @@ function vueListings() {
   const total = tous.reduce((s, m) => s + (m.n || 0), 0);
   return [
     el("div", { class: "vhead" }, el("h2", { text: "Listings des ventes" }), el("span", { class: "vmeta", text: tous.length ? `${tous.length} listing${tous.length > 1 ? "s" : ""} · ${nf(total)} lots` : "" }),
-      el("button", { class: "btn primary", type: "button", text: "Importer des listings…", onclick: importerListings })),
-    el("p", { class: "hint", text: "Base à part : le jumeau connaît ces listings pour les recherches, sans créer de vente ni ranger de lot." }),
+      el("button", { class: "btn primary", type: "button", text: "Importer des listings…", onclick: importerListings }),
+      tous.length ? el("button", { class: "btn", type: "button", text: "Créer les ventes…", title: "Créer dans « Visites clients » une vente par listing", onclick: ventesDepuisListings }) : null),
+    el("p", { class: "hint", text: "Base à part : le jumeau connaît ces listings pour les recherches. « Créer les ventes… » ajoute une vente par listing dans « Visites clients », avec son fichier des lots." }),
     el("div", { class: "vcard" }, el("b", { text: "Chercher dans tous les listings" }), el("div", { class: "vacts" }, qI),
       res ? (res.length ? [el("p", { class: "vmeta", text: `${res.length} ligne${res.length > 1 ? "s" : ""} dans ${new Set(res.map(e => e.m.num)).size} listing${new Set(res.map(e => e.m.num)).size > 1 ? "s" : ""}` }), tableLots(res.slice(0, 200), true)]
         : el("p", { class: "hint", text: "Ce numéro n'est dans aucun listing (n° de lot ou réf. exacts)." })) : null),
@@ -3833,6 +3842,102 @@ function vueListings() {
       el("span", {}, puce(m)),
       el("span", { class: "vmeta", text: `${nf(m.n)} lots · ` + Object.entries(m.formats || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => `${f} ${nf(n)}`).join(" · ") + (m.sansNumero ? " · sans n° de lot" : "") }))))];
 }
+/* ---- Une vente « Visites clients » par listing ----
+   La vente reçoit le nom, la date et le type du listing, et ses lots comme « fichier des lots ».
+   Elle garde le n° du listing (champ listing) : un listing déjà relié n'est jamais recréé. */
+const typeVenteListing = m => m.type === "collection" ? "collection" : "offre"; // pièce et Suisse : ventes à la pièce
+const nomVenteListing = m => `${m.vente} ${MOIS_AFF[m.mois - 1]} ${m.annee}`;
+const venteDuListing = num => [...V.ventes.values()].find(x => String(x.listing || "") === String(num));
+// Vente existante qui ressemble au listing (même n° de vente, ou même type et même mois) : proposée pour éviter un doublon
+function venteProche(m) {
+  const libres = [...V.ventes.values()].filter(x => !x.listing);
+  const no = String(m.venteNo || "").replace(/\D+/g, "");
+  if (no.length >= 2) { const x = libres.find(v => (norm(v.nom).match(/\d+/g) || []).includes(no)); if (x) return x; }
+  const mois = `${m.annee}-${String(m.mois).padStart(2, "0")}`;
+  return libres.find(v => v.date && v.date.startsWith(mois) && (v.type || "collection") === typeVenteListing(m)) || null;
+}
+// Lots du listing au format du fichier des lots d'une vente (lignes sans n° de lot écartées)
+function lotsPourVente(m) {
+  const out = [];
+  for (const x of (L.lots.get(m.num)?.lots || [])) {
+    if (!x.l) continue;
+    let u = String(x.u || "").trim().toUpperCase(), q = x.q || 0;
+    const mx = /^([A-Z]+\s*\d*)\s*[X×*]\s*(\d+)$/.exec(u); if (mx) { u = mx[1].replace(/\s+/g, ""); if (!q) q = +mx[2]; }
+    const y = { l: String(x.l) }; if (x.r) y.r = String(x.r); if (u) y.u = u; if (q) y.q = q; out.push(y);
+  }
+  return out;
+}
+async function poserFichierVente(id, m, lots) {
+  const T_ = 1500, parts = Math.max(1, Math.ceil(lots.length / T_)), t = new Date().toISOString();
+  for (let k = 0; k < parts; k++) await lotsDoc(id, k).set({ vente: id, t, lots: lots.slice(k * T_, (k + 1) * T_) });
+  const catalogue = { nom: m.nom, n: lots.length, parts, t };
+  await majVente(id, { catalogue }); V.ventes.set(id, { ...V.ventes.get(id), catalogue });
+}
+function ventesDepuisListings() {
+  const tous = [...L.meta.values()].sort(ordreListing);
+  // Choix par listing : creer | relier | rien
+  const ch = new Map(tous.map(m => { const deja = venteDuListing(m.num), pr = deja ? null : venteProche(m);
+    return [m.num, { deja, proche: pr, action: deja ? "rien" : pr ? "relier" : "creer", date: m.date || "" }]; }));
+  const st = { busy: false, fait: 0 };
+  modale("Créer une vente par listing", close => {
+    const zone = el("div");
+    const dessiner = () => {
+      const aFaire = tous.filter(m => ch.get(m.num).action !== "rien");
+      const charge = tous.some(m => !L.lots.has(m.num));
+      zone.replaceChildren(
+        el("p", { class: "hint", text: "Chaque vente reprend le nom, la date et le type du listing ; ses lots deviennent le fichier des lots de la vente. Les listings restent inchangés. Une vente déjà reliée à son listing n'est jamais recréée." }),
+        el("div", { style: "max-height:55vh;overflow:auto" }, el("table", { class: "vtable lst-ventes" },
+          el("thead", {}, el("tr", {}, ["Listing", "Vente", "Date", "Action"].map(h => el("th", { text: h })))),
+          el("tbody", {}, tous.map(m => { const c = ch.get(m.num), n = lotsPourVente(m).length;
+            const dI = el("input", { type: "date", value: c.date, "aria-label": `Date de la vente du listing ${m.num}`, disabled: !!c.deja || c.action === "rien" || st.busy });
+            dI.addEventListener("change", () => { c.date = dI.value; });
+            const sel = el("select", { "aria-label": `Action pour le listing ${m.num}`, disabled: !!c.deja || st.busy },
+              c.deja ? el("option", { value: "rien", text: "Déjà créée" }) : null,
+              !c.deja ? el("option", { value: "creer", text: "Créer une vente", selected: c.action === "creer" }) : null,
+              c.proche ? el("option", { value: "relier", text: `Relier à « ${c.proche.nom} »`, selected: c.action === "relier" }) : null,
+              !c.deja ? el("option", { value: "rien", text: "Ne rien faire", selected: c.action === "rien" }) : null);
+            sel.addEventListener("change", () => { c.action = sel.value; dessiner(); });
+            return el("tr", {},
+              el("td", {}, el("b", { text: `#${m.num}` }), el("div", { class: "vmeta", text: `${nf(n)} lot${n > 1 ? "s" : ""}${m.sansNumero ? ` (${nf(m.sansNumero)} sans n° écartés)` : ""}` })),
+              el("td", {}, c.deja ? el("span", { text: c.deja.nom }) : c.action === "relier" ? el("span", { text: c.proche.nom }) : el("span", { text: nomVenteListing(m) }),
+                el("div", { class: "vmeta", text: c.deja ? "déjà reliée à ce listing" : typeVenteListing(m) === "collection" ? "Vente collection" : "Vente sur offre (à la pièce)" })),
+              el("td", {}, c.deja ? el("span", { text: c.deja.date ? dateFr(c.deja.date) : "—" }) : c.action === "relier" && c.proche.date ? el("span", { text: dateFr(c.proche.date) }) : dI),
+              el("td", {}, sel)); })))),
+        el("p", { class: "hint", text: "Sans date, une vente est classée « en cours » ; vous pourrez l'ajouter plus tard. « Relier » rattache le listing à une vente qui existe déjà (son fichier des lots est ajouté seulement si elle n'en a pas)." }),
+        el("div", { class: "vacts" },
+          el("button", { class: "btn", type: "button", text: "Annuler", disabled: st.busy, onclick: close }),
+          el("button", { class: "btn primary big", type: "button", disabled: st.busy || !aFaire.length || charge,
+            text: charge ? "Chargement des listings…" : st.busy ? `Enregistrement… ${st.fait}/${aFaire.length}` : aFaire.length ? `Valider (${aFaire.length} vente${aFaire.length > 1 ? "s" : ""})` : "Rien à faire",
+            onclick: () => valider(aFaire) })));
+    };
+    const valider = async aFaire => {
+      st.busy = true; st.fait = 0; dessiner(); let crees = 0, reliees = 0;
+      try {
+        for (const m of aFaire) {
+          const c = ch.get(m.num); if (venteDuListing(m.num)) { st.fait++; continue; } // sécurité : jamais deux fois
+          const lots = lotsPourVente(m);
+          if (c.action === "creer") {
+            const id = await creerVente(nomVenteListing(m), c.date, null, typeVenteListing(m));
+            await majVente(id, { listing: m.num }); V.ventes.set(id, { ...V.ventes.get(id), listing: m.num });
+            if (lots.length) await poserFichierVente(id, m, lots);
+            crees++;
+          } else if (c.action === "relier" && c.proche) {
+            const v = V.ventes.get(c.proche.id); const maj = { listing: m.num };
+            if (!v.date && c.date) maj.date = c.date;
+            await majVente(v.id, maj); V.ventes.set(v.id, { ...v, ...maj });
+            if (!v.catalogue && lots.length) await poserFichierVente(v.id, m, lots);
+            reliees++;
+          }
+          st.fait++; dessiner();
+        }
+        toast([crees ? `${crees} vente${crees > 1 ? "s" : ""} créée${crees > 1 ? "s" : ""}` : "", reliees ? `${reliees} reliée${reliees > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || "Rien n'a été modifié");
+        close(); listingsRender();
+      } catch (_) { st.busy = false; dessiner(); toast(`Enregistrement interrompu après ${st.fait} listing(s). Vérifiez la connexion puis relancez : ce qui est fait ne sera pas refait.`, true); }
+    };
+    dessiner(); return [zone];
+  });
+}
+
 function listingsRender() {
   const root = $("#listings"); if (!root) return;
   if (!T.db) { root.replaceChildren(el("h2", { text: "Listings des ventes" }), el("p", { class: "hint", text: "La base Firebase n'est pas disponible." })); return; }
