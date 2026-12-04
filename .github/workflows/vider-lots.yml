@@ -1,0 +1,133 @@
+name: Vider des lots du Plan 1
+
+# Retire du Plan 1 les fiches des lots d'une plage de numéros (ex. 40000 à 40999 = vente collection).
+# Par défaut : SIMULATION, rien n'est modifié ; le journal dit ce qui serait retiré et d'où.
+# Pour supprimer vraiment : taper SUPPRIMER dans « confirmation ».
+#   1. les fiches retirées sont d'abord copiées, chiffrées avec SAUVEGARDE_CLE, dans sauvegarde/suppressions/ ;
+#   2. puis elles sont supprimées de la base (collection items uniquement).
+# Jamais touchés : les contenants (racks), le Plan 2, les visites, les ventes, les listings, les profils.
+# Une caisse dont une partie seulement des lots est dans la plage n'est jamais supprimée : elle est signalée.
+on:
+  workflow_dispatch:
+    inputs:
+      de:
+        description: "Premier n° de lot de la plage"
+        default: "40000"
+        required: true
+      a:
+        description: "Dernier n° de lot de la plage"
+        default: "40999"
+        required: true
+      confirmation:
+        description: "Laisser vide pour une simulation. Taper SUPPRIMER pour supprimer vraiment."
+        default: ""
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: base-jumeau
+  cancel-in-progress: false
+
+jobs:
+  vider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analyser (et supprimer si confirmé)
+        env:
+          CODE: ${{ secrets.JUMEAU_CODE }}
+          CLE: ${{ secrets.SAUVEGARDE_CLE }}
+          DE: ${{ inputs.de }}
+          A: ${{ inputs.a }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, urllib.request, urllib.error
+          from datetime import datetime, timezone
+          from collections import defaultdict
+          DE, A = int(os.environ["DE"]), int(os.environ["A"])
+          VRAI = os.environ.get("CONFIRMATION", "").strip() == "SUPPRIMER"
+          if A < DE or A - DE > 20000: print("::error::Plage invalide"); raise SystemExit(1)
+          page = open("firebase-config.js", encoding="utf-8").read()
+          KEY = re.search(r'apiKey:\s*"([^"]+)"', page).group(1); PROJ = re.search(r'projectId:\s*"([^"]+)"', page).group(1)
+          HDR = {"Referer": "https://rottweilert.github.io/LTC-Jumeau-Numerique/"}
+          acc = re.search(r'JUMEAU_ACCES\s*=\s*"([^"]+)"', page)
+          r = urllib.request.Request(f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={KEY}", data=json.dumps({"email": acc.group(1), "password": os.environ["CODE"], "returnSecureToken": True}).encode(), headers={**HDR, "Content-Type": "application/json"})
+          HDR["Authorization"] = "Bearer " + json.load(urllib.request.urlopen(r))["idToken"]
+          base = f"https://firestore.googleapis.com/v1/projects/{PROJ}/databases/(default)/documents"
+          def val(v):
+              if "mapValue" in v: return {k: val(x) for k, x in v["mapValue"].get("fields", {}).items()}
+              if "arrayValue" in v: return [val(x) for x in v["arrayValue"].get("values", [])]
+              for k in ("stringValue", "booleanValue", "timestampValue"):
+                  if k in v: return v[k]
+              if "integerValue" in v: return int(v["integerValue"])
+              if "doubleValue" in v: return v["doubleValue"]
+              return None
+          def lire(col):
+              out, tok = {}, ""
+              while True:
+                  d = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/{col}?pageSize=300&key={KEY}" + (f"&pageToken={tok}" if tok else ""), headers=HDR)))
+                  for x in d.get("documents", []): out[x["name"].split("/")[-1]] = {k: val(v) for k, v in x.get("fields", {}).items()}
+                  tok = d.get("nextPageToken")
+                  if not tok: return out
+          racks, items = lire("racks"), lire("items")
+          N = {"coffre": "Coffre ", "bureau": "Bureau ", "table": "Table ", "roulette": "Roulette ", "sol": "Au sol "}
+          nomR = lambda rid: (N.get((racks.get(rid) or {}).get("type"), "Armoire ") + str((racks.get(rid) or {}).get("code", "?"))) if rid in racks else "contenant inconnu"
+          dans = lambda n: DE <= n <= A
+          def numeros(it):
+              """Lots d'une fiche : (liste des n°, est une caisse)"""
+              if it.get("lotDe") is not None and it.get("lotA") is not None:
+                  if isinstance(it.get("contenu"), list) and it["contenu"]: ls = [x.get("l") for x in it["contenu"]]
+                  elif isinstance(it.get("lots"), list) and it["lots"]: ls = it["lots"]
+                  else: ls = [int(it["lotDe"]), int(it["lotA"])]
+                  return [int(re.match(r"\d+", str(l)).group()) for l in ls if re.match(r"\d+", str(l or ""))], True
+              m = re.match(r"\s*(\d{4,6})[A-Za-z]?\b", str(it.get("nom") or ""))
+              return ([int(m.group(1))] if m else []), False
+          a_retirer, mixtes, autres = {}, [], defaultdict(int)
+          par_rack = defaultdict(lambda: defaultdict(int))
+          for iid, it in items.items():
+              ns, caisse = numeros(it)
+              if ns and all(dans(n) for n in ns):
+                  a_retirer[iid] = it; par_rack[it.get("rackId")][it.get("niveau")] += 1
+              elif ns and any(dans(n) for n in ns):
+                  mixtes.append((iid, it))
+          touches = set(par_rack)
+          for iid, it in items.items():
+              if iid not in a_retirer and it.get("rackId") in touches: autres[it.get("rackId")] += 1
+          print(f"Plage {DE} à {A} — {'SUPPRESSION' if VRAI else 'SIMULATION (rien n est modifie)'}")
+          print(f"Fiches du Plan 1 : {len(items)} ; à retirer : {len(a_retirer)} ; contenants concernés : {len(touches)}")
+          for rid in sorted(touches, key=nomR):
+              et = ", ".join(f"étage {k}: {v}" for k, v in sorted(par_rack[rid].items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
+              reste = autres.get(rid, 0)
+              print(f"  {nomR(rid)} — {sum(par_rack[rid].values())} fiche(s) ({et})" + (f" — ATTENTION : {reste} autre(s) fiche(s) hors plage resteront dedans" if reste else " — sera vide"))
+          if mixtes:
+              print(f"::warning::{len(mixtes)} caisse(s) contiennent des lots dans la plage ET hors plage : NON supprimées")
+              for iid, it in mixtes: print(f"  caisse « {it.get('nom','')} » dans {nomR(it.get('rackId'))}")
+          ns = sorted(n for it in a_retirer.values() for n in numeros(it)[0])
+          if ns: print(f"N° de lots concernés : de {ns[0]} à {ns[-1]} ({len(set(ns))} n° différents)")
+          if not VRAI:
+              print("::notice::Simulation terminée : rien n'a été modifié. Relancer avec SUPPRIMER pour retirer ces fiches."); raise SystemExit(0)
+          if not a_retirer: print("::notice::Rien à supprimer."); raise SystemExit(0)
+          if not os.environ.get("CLE"): print("::error::SAUVEGARDE_CLE manque : suppression refusée (pas de copie possible)"); raise SystemExit(1)
+          # 1. Copie chiffrée des fiches retirées, poussée AVANT toute suppression
+          t = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+          os.makedirs("sauvegarde/suppressions", exist_ok=True)
+          open("/tmp/retirees.json", "w").write(json.dumps({"format": "jumeau-suppression", "collection": "items", "plage": [DE, A], "t": t, "docs": a_retirer}, ensure_ascii=False))
+          dest = f"sauvegarde/suppressions/items-{DE}-{A}-{t}.json.enc"
+          subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-salt", "-in", "/tmp/retirees.json", "-out", dest, "-pass", "env:CLE"], check=True)
+          os.remove("/tmp/retirees.json")
+          for c in (["git", "config", "user.name", "github-actions[bot]"], ["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], ["git", "add", dest], ["git", "commit", "-q", "-m", f"Copie chiffrée avant retrait des lots {DE}-{A} du Plan 1"], ["git", "pull", "-q", "--rebase"], ["git", "push", "-q"]):
+              subprocess.run(c, check=True)
+          print(f"Copie chiffrée enregistrée : {dest}")
+          # 2. Suppression, fiche par fiche (items uniquement)
+          ok = ko = 0
+          for iid in a_retirer:
+              try:
+                  urllib.request.urlopen(urllib.request.Request(f"{base}/items/{iid}?key={KEY}", method="DELETE", headers=HDR)); ok += 1
+              except urllib.error.HTTPError as e:
+                  ko += 1; print(f"::warning::Fiche {iid} non supprimée ({e.code})")
+          print(f"::notice::{ok} fiche(s) retirée(s) du Plan 1" + (f", {ko} échec(s)" if ko else "") + f". Copie : {dest}")
+          if ko: raise SystemExit(1)
+          PY
