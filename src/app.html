@@ -1305,6 +1305,17 @@ function buildingPanel() {
         for (const r of [...S.racks.values()]) if (!(await write(() => db.doc(cc.racks + "/" + r.id).delete()))) return;
         S.sel = null; toast("Toutes les étagères ont été supprimées");
       } })));
+    // Plan 2 seulement : repartir d'un bâtiment vide (sans murs, portes, fenêtres, zones ni contenants)
+    if (PLAN === 2) out.push(el("div", {}, el("button", { class: "btn danger" + (S.armed === "toutplan2" ? " armed" : ""),
+      text: S.armed === "toutplan2" ? `Confirmer : tout effacer dans le Plan 2 (${S.racks.size} contenants, ${walls().length} murs et ouvertures)` : "Tout effacer (Plan 2)",
+      title: "Vide entièrement le Plan 2 pour le redessiner. Le Plan 1 n'est pas touché.",
+      onclick: async () => {
+        if (S.armed !== "toutplan2") { S.armed = "toutplan2"; renderPanel(); setTimeout(() => { if (S.armed === "toutplan2") { S.armed = null; renderPanel(); } }, 6000); return; }
+        S.armed = null; const cc = CHEMINS[2];
+        for (const it of [...P[2].items.values()]) if (!(await write(() => db.doc(cc.items + "/" + it.id).delete()))) return;
+        for (const r of [...P[2].racks.values()]) if (!(await write(() => db.doc(cc.racks + "/" + r.id).delete()))) return;
+        if (await write(() => db.doc(cc.bat).update({ murs: [], zones: [], portes: [] }))) { S.sel = null; S.wallSel = null; S.draftMurs = null; U.length = 0; toast("Plan 2 entièrement effacé : vous pouvez le redessiner"); }
+      } }), el("p", { class: "hint", text: "Efface murs, portes, fenêtres, zones et contenants du Plan 2. Le Plan 1 n'est pas touché." })));
     out.push(el("p", { class: "hint", text: "Glissez une étagère sur le plan pour la déplacer. Touchez-la pour régler ses dimensions et ses niveaux." + (c.murs?.length ? " Les murs sont numérotés sur le plan dans l'ordre où ils ont été tracés." : "") }));
   } else {
     // Dernières mises à jour

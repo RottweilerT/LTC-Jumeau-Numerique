@@ -46,6 +46,16 @@ const data = {
   s = await base();
   t(Object.keys(s.racks_plan2).length === 4 && Object.keys(s.racks).length === 3, 'ajout dans le Plan 2 sans toucher au Plan 1');
   await p.click('#editBtn'); await p.waitForTimeout(200);
+  // Tout effacer (Plan 2 seulement)
+  await p.click('#editBtn'); await p.waitForTimeout(200);
+  await p.click('button:has-text("Tout effacer (Plan 2)")'); await p.waitForTimeout(150);
+  await p.click('button:has-text("Confirmer : tout effacer dans le Plan 2")'); await p.waitForTimeout(800);
+  s = await base();
+  t(!Object.keys(s.racks_plan2 || {}).length && !s.config.batiment_plan2.murs.length && !s.config.batiment_plan2.zones.length && !s.config.batiment_plan2.portes.length, 'Tout effacer : Plan 2 vide (contenants, murs, zones)');
+  t(Object.keys(s.racks).length === 3 && JSON.stringify(s.config.batiment) === JSON.stringify(data.config.batiment), '… Plan 1 intact');
+  await p.click('#p1'); await p.waitForTimeout(300);
+  t(!(await p.locator('button:has-text("Tout effacer (Plan 2)")').count()), 'bouton absent dans le Plan 1');
+  await p.click('#editBtn'); await p.waitForTimeout(200); await p.click('#p2'); await p.waitForTimeout(300);
   // Rechargement : le Plan 2 reste affiché
   await p.reload(); await p.waitForTimeout(1200);
   t(await p.getAttribute('#p2', 'aria-pressed') === 'true' && /Plan 2/.test(await p.textContent('#brandSub')), 'rechargement : Plan 2 conservé');
