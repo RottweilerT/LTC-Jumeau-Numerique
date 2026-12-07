@@ -3,6 +3,7 @@ const iso = m => { const d = new Date(); d.setDate(d.getDate() + m); return d.to
 module.exports = () => ({ collections: {
   config: {
     batiment: { nom: "Bâtiment test", largeur: 9, profondeur: 14, zones: [], murs: [] },
+    batiment_plan2: { nom: "Bâtiment test", largeur: 9, profondeur: 14, zones: [], murs: [], copieDuPlan1: "2026-12-07T09:00:00Z" },
     ventes: { liste: {
       vo: { nom: "Vente sur Offre 999 Essai", date: iso(20), type: "offre", catalogue: { nom: "listing.xlsx", n: 4, parts: 1, t: "2026-11-19T10:00:00Z" } },
       vc: { nom: "Vente Collection Essai Juin", date: iso(120), type: "collection" },
@@ -18,6 +19,8 @@ module.exports = () => ({ collections: {
     listing_85_0: { lots: [{ l: "40000", r: "165903", u: "Single lot", q: 1 }] }
   },
   racks: { c3: { code: "C3", type: "coffre", niveaux: 5, x: 5, y: 5, w: 1, d: 1 }, a26: { code: "A26", niveaux: 5, x: 1, y: 1, w: 2, d: .6 }, a25: { code: "A25", type: "etagere", niveaux: 5, x: 3, y: 1, w: 2, d: .6 } },
+  racks_plan2: { c3: { code: "C3", type: "coffre", niveaux: 5, x: 5, y: 5, w: 1, d: 1 }, a26: { code: "A26", niveaux: 5, x: 1, y: 1, w: 2, d: .6 }, a25: { code: "A25", type: "etagere", niveaux: 5, x: 3, y: 1, w: 2, d: .6 } },
+  items_plan2: {},
   items: {
     k3: { rackId: "c3", niveau: 5, nom: "Caisse 3 · 50637 → 50840", ref: "VO999", qte: 2, unite: "lots", note: "VO999 : 1 single lot et 1 enveloppe", lotDe: 50637, lotA: 50840, lots: [50740, 50741], contenu: [{ l: 50740, r: 171753, f: "Enveloppe" }, { l: 50741, r: 171754, f: "Single lot" }] },
     sf1: { rackId: "c3", niveau: 2, nom: "Boîte SF 1 · 50120 → 52664", ref: "VO999", qte: 1, unite: "lots", lotDe: 50120, lotA: 52664, lots: [50120], contenu: [{ l: 50120, r: 148532, f: "SF" }] },

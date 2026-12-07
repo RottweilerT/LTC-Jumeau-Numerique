@@ -1,11 +1,12 @@
 "use strict";
-const D = require("../donnees");
+const D = require("../donnees"), P_ = require("../plan");
 module.exports = {
   name: "trouver_lot",
   title: "Où est rangé un lot",
   description: "Trouve où est rangé un lot dans le bâtiment (emplacement, étage, caisse ou boîte) à partir de son n° de lot (ex. 50740) ou de sa réf. à 6 chiffres. Indique aussi son format et les ventes dont le fichier des lots le contient.",
-  inputSchema: { type: "object", properties: { numero: { type: "string", description: "N° de lot (ex. 50740, 40321A) ou réf. à 6 chiffres" } }, required: ["numero"], additionalProperties: false },
-  async executer(d, { numero }) {
+  inputSchema: { type: "object", properties: { numero: { type: "string", description: "N° de lot (ex. 50740, 40321A) ou réf. à 6 chiffres" }, plan: { type: "integer", enum: [1, 2], description: "1 = plan actuel (défaut), 2 = nouveau plan" } }, required: ["numero"], additionalProperties: false },
+  async executer(d0, { numero, plan }, ctx) {
+    const d = await P_.vuePlan(d0, ctx, plan);
     const q = String(numero || "").trim().toUpperCase().replace(/\s+/g, "");
     if (!q) throw new Error("Indiquez un n° de lot.");
     let cle = q;
@@ -14,7 +15,7 @@ module.exports = {
     const ventes = [...d.ventes.values()].filter(v => { const m = D.catVente(d, v.id); return m && (m.has(cle) || [...m.values()].some(x => String(x.r) === q)); })
       .map(v => { const m = D.catVente(d, v.id); const x = m.get(cle) || [...m.values()].find(y => String(y.r) === q); return { v, x }; });
     if (!e && !ventes.length) return `Le lot ${q} n'est rangé dans aucun emplacement du jumeau, et n'apparaît dans aucun fichier des lots de vente.`;
-    const out = [`Lot ${e ? e.lot : q}${cle !== q ? ` (réf. ${q})` : ""}`];
+    const out = [`Lot ${e ? e.lot : q}${cle !== q ? ` (réf. ${q})` : ""}${d.plan === 2 ? " — Plan 2" : ""}`];
     if (e) {
       out.push(`- Emplacement${e.locs.length > 1 ? "s" : ""} : ${e.locs.join(" + ")}`);
       if (e.idlot) out.push(`- Réf. : ${e.idlot}`);

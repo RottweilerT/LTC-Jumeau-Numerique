@@ -1353,7 +1353,7 @@ function wallPanel() {
   return out;
 }
 function rackName(r) { const N = { coffre: "Coffre ", bureau: "Bureau ", table: "Table ", roulette: "Roulette ", lapin: "Lapin ", chien: "Rottweiler ", sol: "Au sol " }; return (N[r.type] || "Armoire ") + r.code; }
-function who(id) { if (!id) return ""; if (id === uid) return "vous"; return S.names[id] || ""; }
+function who(id) { if (!id) return ""; if (id === uid) return "vous"; if (id === "claude") return "Claude"; return S.names[id] || ""; }
 
 function rackPanel(r) {
   const out = [];

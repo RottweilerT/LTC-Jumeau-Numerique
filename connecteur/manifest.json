@@ -1,10 +1,10 @@
 {
   "manifest_version": "0.3",
   "name": "ltc-jumeau-lecture",
-  "display_name": "LTC Jumeau (lecture seule)",
-  "version": "1.1.1",
-  "description": "Consulter le jumeau numérique de Le Timbre Classique en lecture seule : où est un lot, contenu des emplacements et des caisses, ventes, visites clients (par n°), fiches à réimprimer, listings des ventes.",
-  "long_description": "Connecteur local en lecture seule. Il lit la base Firestore du jumeau avec une clé de compte de service qui n'a que le rôle « Cloud Datastore Viewer ». Aucun outil ne peut écrire. Les noms des clients ne sont jamais transmis : seulement leur n° dans la vente.",
+  "display_name": "LTC Jumeau",
+  "version": "1.2.0",
+  "description": "Consulter le jumeau numérique de Le Timbre Classique (où est un lot, contenu des emplacements, ventes, visites par n°, fiches, listings) et modifier le plan en discutant : déplacer ou créer des contenants, ranger, déplacer ou retirer des lots — Plan 2 par défaut.",
+  "long_description": "Connecteur local. Lecture avec une clé de compte de service limitée au rôle « Cloud Datastore Viewer ». Modification du plan avec le compte Firebase « claude », que les règles de la base limitent aux contenants et aux lots (Plan 1 et Plan 2) : ventes, visites, listings et profils restent intouchables. Chaque modification est notée sur le PC et peut être annulée. Les noms des clients ne sont jamais transmis : seulement leur n° dans la vente.",
   "author": {
     "name": "LTC"
   },
@@ -21,7 +21,8 @@
         "${__dirname}/src/serveur.js"
       ],
       "env": {
-        "JUMEAU_CLE": "${user_config.fichier_cle}"
+        "JUMEAU_CLE": "${user_config.fichier_cle}",
+        "JUMEAU_MDP_CLAUDE": "${user_config.mot_de_passe_claude}"
       }
     }
   },
@@ -57,6 +58,38 @@
     {
       "name": "listings",
       "description": "Listings Excel des ventes : liste, détail, et dans quels listings figure un lot ou une réf."
+    },
+    {
+      "name": "decrire_plan",
+      "description": "Plan d'un bâtiment : murs, portes, contenants, positions"
+    },
+    {
+      "name": "modifier_contenant",
+      "description": "Déplacer, tourner, redimensionner, renommer un contenant"
+    },
+    {
+      "name": "creer_contenant",
+      "description": "Ajouter une armoire, un coffre, une roulette…"
+    },
+    {
+      "name": "supprimer_contenant",
+      "description": "Supprimer un contenant vide"
+    },
+    {
+      "name": "ranger_lots",
+      "description": "Ranger des lots dans un contenant"
+    },
+    {
+      "name": "retirer_lots",
+      "description": "Retirer des lots du plan"
+    },
+    {
+      "name": "deplacer_lots",
+      "description": "Déplacer des lots vers un autre contenant"
+    },
+    {
+      "name": "annuler_modification",
+      "description": "Annuler les dernières modifications"
     }
   ],
   "user_config": {
@@ -65,6 +98,13 @@
       "title": "Fichier de clé (lecture seule)",
       "description": "Fichier JSON de la clé du compte de service « claude-lecture-jumeau » (rôle Cloud Datastore Viewer), rangé sur votre PC hors du dépôt.",
       "required": true
+    },
+    "mot_de_passe_claude": {
+      "type": "string",
+      "title": "Mot de passe du compte « claude » (modification du plan)",
+      "description": "Mot de passe du compte claude@ltc-jumeau-numerique.firebaseapp.com créé dans Firebase › Authentication. Sans lui, le connecteur reste en lecture seule.",
+      "sensitive": true,
+      "required": false
     }
   },
   "compatibility": {
@@ -80,7 +120,7 @@
     "ltc",
     "jumeau",
     "firestore",
-    "lecture seule"
+    "plan"
   ],
   "privacy_policies": [
     "https://policies.google.com/privacy"

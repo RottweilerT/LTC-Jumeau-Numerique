@@ -8,12 +8,16 @@ service cloud.firestore {
     function equipe() {
       return request.auth != null && request.auth.token.email == "equipe@ltc-jumeau-numerique.firebaseapp.com";
     }
+    // Compte « claude » (connecteur de Claude pour ordinateur) : uniquement les contenants et les lots des deux plans
+    function claude() {
+      return request.auth != null && request.auth.token.email == "claude@ltc-jumeau-numerique.firebaseapp.com";
+    }
     match /config/{id}   { allow read, write: if equipe(); }
-    match /racks/{id}    { allow read, write: if equipe(); }
-    match /items/{id}    { allow read, write: if equipe(); }
+    match /racks/{id}    { allow read, write: if equipe() || claude(); }
+    match /items/{id}    { allow read, write: if equipe() || claude(); }
     // Plan 2 (nouveau plan à retravailler) : mêmes droits que le Plan 1
-    match /racks_plan2/{id} { allow read, write: if equipe(); }
-    match /items_plan2/{id} { allow read, write: if equipe(); }
+    match /racks_plan2/{id} { allow read, write: if equipe() || claude(); }
+    match /items_plan2/{id} { allow read, write: if equipe() || claude(); }
     match /visites/{id}  { allow read, write: if equipe(); }
     match /personnes/{id} {
       allow read: if equipe();

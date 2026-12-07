@@ -1,24 +1,25 @@
-# Connecteur Claude « LTC Jumeau (lecture seule) »
+# Connecteur Claude « LTC Jumeau »
 
-Ce connecteur permet de poser des questions sur le jumeau numérique **directement dans Claude pour ordinateur** (Windows) :
+Ce connecteur permet de poser des questions sur le jumeau numérique, **et de modifier le plan en discutant**, directement dans Claude pour ordinateur (Windows) :
 
-- « Où est rangé le lot 50740 ? »
-- « Que contient le coffre C3 ? », « Que contient la caisse 3 du C3 ? »
-- « Quelles ventes sont en cours ou à venir ? »
-- « Quels lots le client n° 4 de la VO246 a-t-il vus ou pas encore vus ? »
+- « Où est rangé le lot 50740 ? », « Que contient le coffre C3 ? »
 - « Quelles fiches sont à réimprimer pour la vente de décembre ? »
-- « Dans quels listings est passée la réf. 165903 ? », « Combien de SF dans le listing 71 ? »
+- « Dans quels listings est passée la réf. 165903 ? »
+- « Décale l'armoire A25 d'un mètre vers la droite. » « Mets une roulette à droite du C3. »
+- « Range les lots du listing 71 dans A25, du haut vers le bas. » « Vide la R12. » « Annule. »
 
 ## Ce qu'il fait, et ce qu'il ne fait pas
 
-- **Il ne fait que lire.** Aucun de ses outils ne peut écrire, modifier ou supprimer quoi que ce soit. C'est verrouillé deux fois :
-  1. dans le code, qui ne contient aucune fonction d'écriture ;
-  2. dans la clé, qui n'a, chez Google, que le droit de **lire** (rôle « Cloud Datastore Viewer »).
+- **Consultation** : en lecture seule, avec une clé qui n'a, chez Google, que le droit de **lire** (rôle « Cloud Datastore Viewer »).
+- **Modification du plan (version 1.2)** : seulement les **contenants** (créer, déplacer, tourner, redimensionner, étages, supprimer s'il est vide) et **les lots qu'ils contiennent** (ranger, déplacer, retirer). Mode direct : Claude applique, puis résume ; « annule » revient en arrière.
+  - **Plan 2 par défaut** ; le Plan 1 (celui des visites) seulement si vous dites « Plan 1 ».
+  - Trois verrous : le code n'accepte que 4 collections (contenants et lots des deux plans) ; il écrit avec un compte à part, **« claude »**, que les **règles de la base** limitent à ces 4 collections ; et ce compte n'existe que si vous l'activez (étape 4). Les ventes, visites, listings et profils restent intouchables.
+  - Chaque modification est notée sur votre PC (`.ltc-jumeau\journal-claude.json` dans votre dossier personnel : emplacements et n° de lots seulement) pour pouvoir être annulée.
+  - Sans le mot de passe du compte « claude », le connecteur reste en lecture seule.
 - **Les noms des clients ne sont jamais transmis** : les clients sont désignés par leur n° dans la vente.
-- **Il tourne sur votre PC.** Les données vont de Firebase à votre PC, puis à Claude, et nulle part ailleurs. Il n'ouvre aucune adresse sur Internet.
-- **Il ne touche pas à l'appli** : le site, le code d'accès de l'équipe et les règles Firestore ne changent pas.
-- **C'est gratuit** : vous restez en forfait Firebase Spark, sans carte bancaire. Si le quota gratuit de lectures du jour était dépassé, Firebase bloquerait simplement les lectures jusqu'au lendemain, sans rien facturer.
-- **Il ne marche que dans Claude pour ordinateur**, quand l'application est ouverte. Il ne marche pas sur téléphone ni dans le navigateur.
+- **Il tourne sur votre PC.** Les données vont de Firebase à votre PC, puis à Claude, et nulle part ailleurs.
+- **C'est gratuit** : forfait Firebase Spark, sans carte bancaire.
+- **Il ne marche que si Claude pour ordinateur est ouvert sur le PC** (vous pouvez écrire depuis le téléphone si le PC est allumé).
 
 ---
 
@@ -91,3 +92,19 @@ Installez simplement le nouveau fichier `.mcpb` par-dessus (étape 2). La clé d
 - **Fabriquer le paquet :** `python3 connecteur/fabriquer_mcpb.py` produit `connecteur/dist/ltc-jumeau-lecture.mcpb`. Les fichiers `.mcpb` et toute clé sont exclus du dépôt par `.gitignore`.
 - **Heures :** elles sont calculées en heure de Paris, comme sur les appareils de l'équipe. L'état « à réimprimer » est calculé exactement comme dans le centre d'impression de l'appli (modèle de compte rendu « 2 »). Si `MODELE_FICHE` change dans l'appli, il faut le changer aussi dans `src/donnees.js`.
 - **Journal :** le connecteur n'écrit que le nom de l'outil appelé, sa durée et réussite/échec, sur la sortie d'erreur. Aucun nom, aucun n° de lot. Claude pour ordinateur peut tenir ses propres journaux techniques sur le PC, dans le dossier de logs de l'application.
+
+
+---
+
+## Étape 4 : activer la modification du plan (une seule fois, environ 5 minutes)
+
+1. **Créer le compte « claude »** : https://console.firebase.google.com › projet **ltc-jumeau-numerique** › **Authentication** › onglet **Users** › **Ajouter un utilisateur**.
+   - E-mail : `claude@ltc-jumeau-numerique.firebaseapp.com`
+   - Mot de passe : faites-en générer un long par LastPass, et enregistrez-le dans LastPass (« Compte claude du jumeau »). Ne le donnez à personne, ni à Claude dans une conversation.
+2. **Publier les règles** : Firestore Database › **Règles** › remplacer tout par le contenu du fichier `firestore.rules` du dépôt › **Publier**.
+3. **Installer la version 1.2** de l'extension (double-clic sur `ltc-jumeau-lecture.mcpb`, puis **Installer** ou **Mettre à jour**).
+4. Dans Claude › Paramètres › Extensions › **LTC Jumeau** › **Configurer** : collez le mot de passe dans « Mot de passe du compte claude » (le fichier de clé reste le même), puis **Enregistrer**.
+5. Quittez complètement Claude (icône près de l'horloge › Quitter) et rouvrez-le.
+6. Test : « Décris le Plan 2 », puis « Décale la A25 de 10 cm vers la droite », puis « Annule ».
+
+**Pour couper la modification du plan** à tout moment : Firebase › Authentication › compte claude › **Désactiver** (le connecteur repasse en lecture seule).

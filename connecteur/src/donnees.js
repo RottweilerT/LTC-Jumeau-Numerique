@@ -120,5 +120,5 @@ function etatImpr(d, v) {
 }
 const LIB_IMPR = { jamais: "jamais imprimée", ajour: "imprimée, à jour", reimp: "à réimprimer" };
 
-module.exports = { charger, viderCache, norm, fDT, fD, ordreLot, nomEmplacement, lieu, estCaisse, lotsDeCaisse, info, catVente, catalogFor, fmtFormat,
+module.exports = { charger, viderCache, catalogue, norm, fDT, fD, ordreLot, nomEmplacement, lieu, estCaisse, lotsDeCaisse, info, catVente, catalogFor, fmtFormat,
   etatVente, LIB_ETAT, libType, rang, ordreRang, trouverVente, designation, empreinte, etatImpr, imprConfirmees, LIB_IMPR, nomCourt, TZ };

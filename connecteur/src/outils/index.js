@@ -1,6 +1,6 @@
 "use strict";
-/* Liste des outils : un fichier = un outil = une question précise. Tous en lecture seule.
-   Pour ajouter un outil : créer un fichier sur le même modèle et l'ajouter ici. */
+/* Liste des outils : un fichier = un outil. Les outils marqués « ecrit » modifient le plan (contenants et lots
+   uniquement, Plan 2 par défaut) ; tous les autres sont en lecture seule. */
 module.exports = [
   require("./trouver_lot"),
   require("./contenu_emplacement"),
@@ -9,5 +9,13 @@ module.exports = [
   require("./clients_vente"),
   require("./visite_client"),
   require("./fiches_a_reimprimer"),
-  require("./listings")
+  require("./listings"),
+  require("./decrire_plan"),
+  require("./modifier_contenant"),
+  require("./creer_contenant"),
+  require("./supprimer_contenant"),
+  require("./ranger_lots"),
+  require("./retirer_lots"),
+  require("./deplacer_lots"),
+  require("./annuler_modification")
 ];
