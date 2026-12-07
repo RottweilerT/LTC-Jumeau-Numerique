@@ -19,6 +19,19 @@ service cloud.firestore {
     match /racks_plan2/{id} { allow read, write: if equipe() || claude(); }
     match /items_plan2/{id} { allow read, write: if equipe() || claude(); }
     match /visites/{id}  { allow read, write: if equipe(); }
+    // Preuves des signatures scellées : créées une fois, jamais modifiées ni supprimées (même par l'équipe).
+    // L'heure doit être celle du serveur ; l'identifiant est le code imprimé sur le document.
+    match /preuves/{id} {
+      allow read: if equipe();
+      allow create: if equipe() && request.resource.data.tServeur == request.time && request.resource.data.code == id
+        && request.resource.data.empreinte is string && request.resource.data.empreinte.size() == 64
+        && request.resource.data.contenu is string && request.resource.data.contenu.size() < 900000;
+    }
+    // Empreintes des PDF scellés remis ou exportés (pour reconnaître un original)
+    match /preuves_pdf/{id} {
+      allow read: if equipe();
+      allow create: if equipe() && request.resource.data.t == request.time && request.resource.data.preuve is string;
+    }
     match /personnes/{id} {
       allow read: if equipe();
       allow write: if equipe() && (request.resource == null || (request.resource.data.nom is string && request.resource.data.nom.size() <= 40));

@@ -1,0 +1,88 @@
+name: Horodatage des preuves
+
+# Chaque nuit : fait horodater par des tiers indépendants (RFC 3161) les empreintes des nouvelles signatures scellées.
+# Le dépôt est public : on n'y écrit QUE des empreintes SHA-256 et des codes, jamais de nom ni de contenu.
+#   horodatage/AAAA-MM-JJ-HHMM.txt      liste des empreintes horodatées (une par ligne : empreinte, type, code)
+#   horodatage/AAAA-MM-JJ-HHMM.tsr      jeton d'horodatage FreeTSA        (vérifiable avec openssl ts -verify)
+#   horodatage/AAAA-MM-JJ-HHMM.digicert.tsr  jeton d'horodatage DigiCert
+#   horodatage/index.json               empreinte → nom du lot d'horodatage (lu par l'appli pour « Vérifier un document »)
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: depot-ecriture
+  cancel-in-progress: false
+
+jobs:
+  horodater:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lister les nouvelles empreintes
+        id: liste
+        env:
+          CODE: ${{ secrets.JUMEAU_CODE }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          from datetime import datetime, timezone
+          page = open("firebase-config.js", encoding="utf-8").read()
+          KEY = re.search(r'apiKey:\s*"([^"]+)"', page).group(1); PROJ = re.search(r'projectId:\s*"([^"]+)"', page).group(1)
+          HDR = {"Referer": "https://rottweilert.github.io/LTC-Jumeau-Numerique/"}
+          acc = re.search(r'JUMEAU_ACCES\s*=\s*"([^"]+)"', page)
+          r = urllib.request.Request(f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={KEY}", data=json.dumps({"email": acc.group(1), "password": os.environ["CODE"], "returnSecureToken": True}).encode(), headers={**HDR, "Content-Type": "application/json"})
+          HDR["Authorization"] = "Bearer " + json.load(urllib.request.urlopen(r))["idToken"]
+          base = f"https://firestore.googleapis.com/v1/projects/{PROJ}/databases/(default)/documents"
+          def lire(col, champs):
+              out, tok = [], ""
+              while True:
+                  try:
+                      d = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/{col}?pageSize=300&key={KEY}" + "".join(f"&mask.fieldPaths={c}" for c in champs) + (f"&pageToken={tok}" if tok else ""), headers=HDR)))
+                  except urllib.error.HTTPError as e:
+                      if e.code == 403: print(f"::warning::{col} pas encore autorisé par les règles"); return out
+                      raise
+                  for x in d.get("documents", []): out.append((x["name"].split("/")[-1], {k: v.get("stringValue") for k, v in x.get("fields", {}).items()}))
+                  tok = d.get("nextPageToken")
+                  if not tok: return out
+          os.makedirs("horodatage", exist_ok=True)
+          ip = "horodatage/index.json"
+          index = json.load(open(ip)) if os.path.exists(ip) else {}
+          lignes = []
+          for code, f in lire("preuves", ["empreinte"]):
+              e = f.get("empreinte") or ""
+              if re.fullmatch(r"[0-9a-f]{64}", e) and e not in index: lignes.append(f"{e} signature {code}")
+          for h, f in lire("preuves_pdf", ["preuve"]):
+              if re.fullmatch(r"[0-9a-f]{64}", h) and h not in index: lignes.append(f"{h} pdf {f.get('preuve') or ''}")
+          if not lignes:
+              print("::notice::Aucune nouvelle empreinte à horodater."); open(os.environ["GITHUB_OUTPUT"], "a").write("lot=\n"); raise SystemExit(0)
+          lot = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
+          open(f"horodatage/{lot}.txt", "w").write("\n".join(lignes) + "\n")
+          for l in lignes: index[l.split()[0]] = lot
+          json.dump(index, open(ip, "w"), indent=0, sort_keys=True)
+          print(f"{len(lignes)} empreinte(s) à horodater → horodatage/{lot}.txt")
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"lot={lot}\n")
+          PY
+      - name: Horodater (FreeTSA et DigiCert)
+        if: steps.liste.outputs.lot != ''
+        env:
+          LOT: ${{ steps.liste.outputs.lot }}
+        run: |
+          set -e
+          f="horodatage/$LOT"
+          openssl ts -query -data "$f.txt" -sha256 -cert -no_nonce -out /tmp/q.tsq
+          ok=0
+          if curl -sSf -m 60 -H "Content-Type: application/timestamp-query" --data-binary @/tmp/q.tsq https://freetsa.org/tsr -o "$f.tsr" && openssl ts -reply -in "$f.tsr" -text | grep -q "Status: Granted"; then ok=$((ok+1)); else rm -f "$f.tsr"; echo "::warning::FreeTSA n'a pas répondu"; fi
+          if curl -sSf -m 60 -H "Content-Type: application/timestamp-query" --data-binary @/tmp/q.tsq http://timestamp.digicert.com -o "$f.digicert.tsr" && openssl ts -reply -in "$f.digicert.tsr" -text | grep -q "Status: Granted"; then ok=$((ok+1)); else rm -f "$f.digicert.tsr"; echo "::warning::DigiCert n'a pas répondu"; fi
+          if [ "$ok" = 0 ]; then echo "::error::Aucun tiers n'a horodaté : on réessaiera la nuit prochaine"; git checkout -- horodatage/index.json 2>/dev/null || rm -f horodatage/index.json; rm -f "$f.txt"; exit 1; fi
+          openssl ts -reply -in "$f.tsr" -text 2>/dev/null | grep -E "Time stamp|TSA" || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add horodatage/
+          git commit -q -m "Horodatage par des tiers : $LOT"
+          git pull -q --rebase && git push -q
+          echo "::notice::Lot $LOT horodaté ($ok tiers)."

@@ -521,6 +521,19 @@ h3{margin:0 0 8px;font-family:var(--f-display);font-size:17px;font-weight:600;le
   .login-del{font-size:12px;padding:0 10px}
 }
 .login-del{border-color:transparent;background:none}
+/* Signature scellée */
+.sig-box{max-width:640px}
+.sig-decl{font-weight:600;line-height:1.45;margin:.4em 0;padding:.6em .8em;background:var(--soft,#f4f6f9);border-radius:8px}
+.sig-case{display:flex;gap:.6em;align-items:flex-start;font-size:15px;padding:.35em 0}
+.sig-case input{width:22px;height:22px;flex:none;margin-top:1px}
+.sceau{font-size:12.5px;color:var(--muted,#5b6472)}
+.sceau.ok{color:#17663a;font-weight:600}
+.sceau.attention{color:#a24b00;font-weight:600}
+.verif{font-weight:600;padding:.5em .7em;border-radius:8px;margin:.4em 0}
+.verif.ok{background:#e7f6ec;color:#17663a}.verif.ko{background:#fde8e8;color:#a11b1b}.verif.attention{background:#fff3e0;color:#a24b00}.verif.attente{background:#f1f3f6;color:#4a5260;font-weight:500}
+.empreinte{display:block;font-size:11px;word-break:break-all;margin:.2em 0 .6em}
+.sig-scellee{max-width:260px;border:1px solid var(--line);border-radius:6px;background:#fff;margin:.4em 0}
+.verif-lots{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;max-height:160px;overflow:auto}
 /* Créer les ventes depuis les listings : sur téléphone, une carte par listing */
 .lst-ventes td{vertical-align:top}
 @media (max-width:600px){
@@ -2448,9 +2461,10 @@ function menuExport(v) {
       const ls = lotsDuJour(v, j), r = ls.filter(x => x.revuDuJour).length, sig = sigDuJour(v, j);
       return el("div", { class: "export-j" },
         el("div", {}, el("b", { text: (jours.length > 1 ? `Jour ${i + 1} · ` : "") + jourLong(j) }),
-          el("div", { class: "vmeta", text: `${ls.length} lot${ls.length > 1 ? "s" : ""}${r ? ` dont ${r} revu${r > 1 ? "s" : ""} d'un jour précédent` : ""} · ${sig ? "signé" : "pas encore signé"}` })),
+          el("div", { class: "vmeta", text: `${ls.length} lot${ls.length > 1 ? "s" : ""}${r ? ` dont ${r} revu${r > 1 ? "s" : ""} d'un jour précédent` : ""} · ${({ ok: "signé et scellé", modifie: "signé et scellé, mais la liste a changé depuis", simple: "signé (non scellé)" })[etatSceau(v, j)] || "pas encore signé"}` })),
         el("div", { class: "vacts" },
           el("button", { class: "btn small", text: sig ? "Refaire la signature" : "Signer", onclick: () => { close(); sigPad(V.list.get(v.id) || v, "client_" + j, "Signature du client · " + jourLong(j)); } }),
+          sig ? el("button", { class: "btn small", text: "Envoyer au client", onclick: () => { close(); envoyerClient(V.list.get(v.id) || v, j, i + 1, jours.length); } }) : null,
           el("button", { class: "btn primary small", text: "Exporter (PDF)", onclick: () => { close(); exportPdf(V.list.get(v.id) || v, j, i + 1, jours.length); } })));
     })),
     el("div", { class: "vacts" }, jours.length > 1 ? el("button", { class: "btn", text: "Toute la visite en un seul compte rendu", onclick: () => { close(); exportPdf(V.list.get(v.id) || v); } }) : null,
@@ -2647,6 +2661,7 @@ function listView() {
         el("button", { class: "btn small", text: "Historique des lots", onclick: () => histLots(vt, tout.filter(v => v.vente === vt.id)) }),
         el("button", { class: "btn small", text: "Centre d'impression", onclick: () => centreImpression(vt.id) }),
         el("button", { class: "btn small", text: "Lots annotés", onclick: () => recapVente(vt.nom, tout.filter(v => v.vente === vt.id)) }),
+        el("button", { class: "btn small", text: "Vérifier un document", title: "Vérifier un compte rendu signé et scellé (par son code ou son PDF)", onclick: () => verifierDocument() }),
         el("button", { class: "btn small", text: "Modifier", onclick: () => modale("Modifier la vente", close => [formVente(close, async (n, d, ty) => majVente(vt.id, { nom: n, date: d, type: ty }), vt)]) }),
         el("button", { class: "btn small danger" + (armedV ? " armed" : ""), text: armedV ? "Confirmer : supprimer la vente" : "Supprimer la vente", title: "Les visites ne sont pas supprimées : elles vont dans « Visites sans vente ».", onclick: async () => {
           if (!armedV) { V.delVente = vt.id; render(); setTimeout(() => { if (V.delVente === vt.id) { V.delVente = null; render(); } }, 6000); return; }
@@ -2895,8 +2910,14 @@ function detail(v) {
   const jrs = joursVisite(v);
   const sigBox = (k, lab) => el("div", { class: "sigbox" }, el("strong", { text: lab }),
     sg[k] ? el("img", { src: sg[k].img, alt: lab }) : el("span", { class: "hint", text: "Pas encore signée" }),
-    sg[k] ? el("span", { class: "vmeta", text: "Signée le " + fDT(sg[k].t) }) : null,
-    el("button", { class: "btn small", text: sg[k] ? "Refaire la signature" : "Signer sur l'écran", onclick: () => sigPad(v, k, lab) }));
+    sg[k] ? el("span", { class: "vmeta", text: "Signée le " + fDT(sg[k].ts || sg[k].t) + (sg[k].preuve ? " (heure serveur)" : "") }) : null,
+    (() => { const e = sg[k] ? etatSceau(v, jourDeCle(v, k)) : null;
+      return e === "ok" ? el("span", { class: "sceau ok", text: `🔒 Scellée · code ${sg[k].preuve}` })
+        : e === "modifie" ? el("span", { class: "sceau attention", text: `⚠ Scellée (code ${sg[k].preuve}), mais la liste a changé depuis : faites re-signer` })
+        : e === "simple" ? el("span", { class: "sceau", text: "Signature non scellée (ancienne)" }) : null; })(),
+    el("div", { class: "vacts" },
+      el("button", { class: "btn small", text: sg[k] ? "Refaire la signature" : "Signer sur l'écran", onclick: () => sigPad(v, k, lab) }),
+      sg[k]?.preuve ? el("button", { class: "btn small", text: "Vérifier", onclick: () => verifierDocument(sg[k].preuve) }) : null));
   out.push(el("div", { class: "vcard" }, el("div", { class: "eyebrow", text: "Signatures (facultatives, sinon à la main sur le document imprimé)" }),
     jrs.length ? el("div", { class: "sigrow" }, jrs.map((j, i) => { const k = sg["client_" + j] ? "client_" + j : (sg.client && jourDe(sg.client.t) === j ? "client" : "client_" + j); return sigBox(k, `Signature du client · ${jrs.length > 1 ? "jour " + (i + 1) + " · " : ""}${fDate(j)}`); })) : el("p", { class: "hint", text: "La signature se fait pour chaque journée où des lots ont été présentés." })));
 
@@ -2916,7 +2937,7 @@ function detail(v) {
 
   // Historique
   const h = (v.historique || []).slice().reverse();
-  const lbl = { creation: "Visite créée", ajout: "Lot ajouté", retrait: "Lot retiré", vu: "Lot présenté", vu_annule: "Statut « Vu » annulé", terminee: "Visite terminée", infos: "Informations modifiées", revu: "Lot revu", revu_annule: "Passage annulé", note: "Annotation", note_suppr: "Annotation supprimée", rangee: "Rangée dans une vente", derangee: "Retirée de la vente", reouverture: "Visite rouverte", boite_ajout: "Boîte ajoutée", boite_vue: "Boîte vue", boite_annulee: "Boîte : « vue » retiré", boite_retiree: "Boîte retirée", numero: "N° du client échangé", export: "Compte rendu exporté", signature: "Signature enregistrée" };
+  const lbl = { creation: "Visite créée", ajout: "Lot ajouté", retrait: "Lot retiré", vu: "Lot présenté", vu_annule: "Statut « Vu » annulé", terminee: "Visite terminée", infos: "Informations modifiées", revu: "Lot revu", revu_annule: "Passage annulé", note: "Annotation", note_suppr: "Annotation supprimée", rangee: "Rangée dans une vente", derangee: "Retirée de la vente", reouverture: "Visite rouverte", boite_ajout: "Boîte ajoutée", boite_vue: "Boîte vue", boite_annulee: "Boîte : « vue » retiré", boite_retiree: "Boîte retirée", numero: "N° du client échangé", export: "Compte rendu exporté", signature: "Signature enregistrée", envoi: "Copie envoyée au client" };
   out.push(el("details", { class: "vcard" }, el("summary", { text: `Historique des actions (${h.length})` }),
     el("div", { class: "hist" }, h.map(x => el("div", { text: `${fDT(x.t)} — ${lbl[x.action] || x.action}${x.lot ? " " + x.lot : ""}${x.ancien ? " (était vu à " + fT(x.ancien) + ")" : ""}${x.action === "numero" ? ` (n° ${x.de} → n° ${x.vers})` : ""}${x.boite ? " " + x.boite : ""}${x.jour ? " · journée du " + fDate(x.jour) : ""}${x.champs ? " (" + x.champs + ")" : ""}` })))));
   return out;
@@ -3040,29 +3061,187 @@ function addNumbers(v, cat, text) {
   patch(v.id, { lots: [...(v.lots || []), ...r.added.map(x => ({ lot: x, ajoute: t, vu: null }))], historique: h });
   toast("Ajoutés : " + lotsMsg(r), !!r.unknown.length);
 }
-/* ---- Signature sur tablette ---- */
-function sigPad(v, key, lab) {
+/* ---- Signature fiable : identification, heure du serveur, scellement ----
+   À la signature, le contenu signé (déclaration, client, lots et heures, observations, image de la signature) est figé
+   en un texte unique dont on calcule l'empreinte SHA-256. Cette « preuve » est rangée dans la collection « preuves »,
+   que les règles de la base permettent de créer mais jamais de modifier ni de supprimer. L'heure est celle du serveur.
+   Chaque nuit, l'action « Horodatage des preuves » fait horodater les nouvelles empreintes par des tiers (RFC 3161). */
+const trierCles = o => Array.isArray(o) ? o.map(trierCles) : o && typeof o === "object" ? Object.fromEntries(Object.keys(o).sort().map(k => [k, trierCles(o[k])])) : o;
+const canon = o => JSON.stringify(trierCles(o));
+async function sha256(data) { const buf = typeof data === "string" ? new TextEncoder().encode(data) : data; const h = await crypto.subtle.digest("SHA-256", buf); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join(""); }
+const codeDe = e => e.slice(0, 12).toUpperCase().replace(/(.{4})(?=.)/g, "$1-");
+const isoDe = t => t && typeof t.toDate === "function" ? t.toDate().toISOString() : t || null;
+const heureServeur = () => firebase.firestore.FieldValue.serverTimestamp();
+const nomVenteFiche = v => { const vte = V.ventes.get(v.vente); return vte ? vte.nom : ((v.typeVente || "collection") === "collection" ? "Vente Collections" : "Vente Single Lots"); };
+const declaration = v => `Je soussigné(e) ${[v.prenom, (v.nom || "").toUpperCase()].filter(Boolean).join(" ")}, client n° ${rang(v) || v.numero || "—"} de la vente « ${nomVenteFiche(v)} », engage ma responsabilité en cas de dégradation d'un lot.`;
+const jourDeCle = (v, key) => /^client_(\d{4}-\d{2}-\d{2})$/.exec(key)?.[1] || (v.signatures?.[key]?.t ? jourDe(v.signatures[key].t) : null);
+// Repère rapide (sans réseau) : la liste du jour a-t-elle changé depuis la signature ?
+const reperesListe = (v, jour) => { const { rows } = donneesFiche({ ...v, signatures: {} }, jour); return hash53(canon([rows, v.observations || ""])); };
+function etatSceau(v, jour) {
+  const sig = jour ? sigDuJour(v, jour) : null;
+  if (!sig) return null; if (!sig.preuve) return "simple";
+  return sig.repere === reperesListe(v, jour) ? "ok" : "modifie";
+}
+function signerScelle(v, key, lab) {
+  v = V.list.get(v.id) || v;
+  const jour = jourDeCle(v, key) || today();
+  const { rows } = donneesFiche({ ...v, signatures: {} }, jour);
+  const profil = window.__profil?.() || {};
+  const st = { etape: 1, lu: false, ident: false, email: "" };
   const cv = el("canvas", { width: 900, height: 300 });
   const ctx = cv.getContext("2d"); ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.strokeStyle = "#111";
   let drawing = false, any = false;
-  const pt = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
   cv.addEventListener("pointerdown", e => { drawing = true; any = true; cv.setPointerCapture(e.pointerId); const [x, y] = pt(e); ctx.beginPath(); ctx.moveTo(x, y); });
   cv.addEventListener("pointermove", e => { if (!drawing) return; const [x, y] = pt(e); ctx.lineTo(x, y); ctx.stroke(); });
   const up = () => { drawing = false; }; cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-  const close = () => m.remove();
-  const m = el("div", { class: "modal" }, el("div", { class: "box" }, el("strong", { text: lab }), el("span", { class: "vmeta", text: "Signez avec le doigt ou un stylet dans le cadre." }), cv,
-    el("div", { class: "vacts" },
-      el("button", { class: "btn", text: "Effacer", onclick: () => { ctx.clearRect(0, 0, cv.width, cv.height); any = false; } }),
-      el("span", { class: "sp" }),
-      el("button", { class: "btn", text: "Annuler", onclick: close }),
-      el("button", { class: "btn primary", text: "Valider la signature", onclick: () => {
+  const box = el("div", { class: "box sig-box" }), m = el("div", { class: "modal" }, box), close = () => m.remove();
+  const dessiner = () => {
+    if (st.etape === 1) {
+      const cLu = el("input", { type: "checkbox", id: "sg-lu", checked: st.lu }), cId = el("input", { type: "checkbox", id: "sg-id", checked: st.ident });
+      const iMail = el("input", { type: "email", id: "sg-mail", placeholder: "adresse@exemple.fr (facultatif)", autocomplete: "off" }); iMail.value = st.email;
+      const suite = el("button", { class: "btn primary big", type: "button", text: "Signer →", disabled: !(st.lu && st.ident) });
+      cLu.addEventListener("change", () => { st.lu = cLu.checked; suite.disabled = !(st.lu && st.ident); });
+      cId.addEventListener("change", () => { st.ident = cId.checked; suite.disabled = !(st.lu && st.ident); });
+      iMail.addEventListener("input", () => { st.email = iMail.value.trim(); });
+      suite.onclick = () => { if (st.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) { toast("Adresse e-mail incomplète.", true); return; } st.etape = 2; dessiner(); };
+      box.replaceChildren(el("strong", { text: lab }), el("span", { class: "eyebrow", text: "Étape 1 sur 2 · Identification" }),
+        el("p", { class: "sig-decl", text: declaration(v) }),
+        el("p", { class: "vmeta", text: `Lots présentés le ${fDate(jour)} : ${rows.length}` }),
+        el("label", { class: "sig-case" }, cLu, el("span", { text: "Le client : « J'ai lu et j'approuve. »" })),
+        el("label", { class: "sig-case" }, cId, el("span", { text: `Identité vérifiée sur pièce d'identité par ${profil.nom || "le collaborateur"}` })),
+        el("label", { class: "full" }, "E-mail du client, pour lui envoyer sa copie", iMail),
+        el("p", { class: "hint", text: "Le numéro de la pièce d'identité n'est pas enregistré." }),
+        el("div", { class: "vacts" }, el("button", { class: "btn", type: "button", text: "Annuler", onclick: close }), el("span", { class: "sp" }), suite));
+    } else {
+      const valider = el("button", { class: "btn primary", type: "button", text: "Valider et sceller la signature" });
+      valider.onclick = async () => {
         if (!any) { toast("Le cadre est vide.", true); return; }
+        valider.disabled = true; valider.textContent = "Scellement…";
         const out = document.createElement("canvas"); out.width = 450; out.height = 150;
         const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, 450, 150); o.drawImage(cv, 0, 0, 450, 150);
-        const sigs = { ...(v.signatures || {}), [key]: { img: out.toDataURL("image/jpeg", .8), t: new Date().toISOString() } };
-        patch(v.id, { signatures: sigs, historique: hist(v, "signature", null, { qui: key }) }); close();
-      } }))));
-  document.body.append(m);
+        const img = out.toDataURL("image/jpeg", .8), tAppareil = new Date().toISOString();
+        await sceller(V.list.get(v.id) || v, key, jour, img, tAppareil, st.email, profil);
+        close();
+      };
+      box.replaceChildren(el("strong", { text: lab }), el("span", { class: "eyebrow", text: "Étape 2 sur 2 · Signature" }),
+        el("p", { class: "sig-decl", text: declaration(v) }), el("span", { class: "vmeta", text: "Signez avec le doigt ou un stylet dans le cadre." }), cv,
+        el("div", { class: "vacts" },
+          el("button", { class: "btn", type: "button", text: "← Retour", onclick: () => { st.etape = 1; dessiner(); } }),
+          el("button", { class: "btn", type: "button", text: "Effacer", onclick: () => { ctx.clearRect(0, 0, cv.width, cv.height); any = false; } }),
+          el("span", { class: "sp" }), valider));
+    }
+  };
+  dessiner(); document.body.append(m);
+}
+async function sceller(v, key, jour, img, tAppareil, email, profil) {
+  const { rows } = donneesFiche({ ...v, signatures: {} }, jour), vte = V.ventes.get(v.vente);
+  const contenu = canon({ format: "ltc-preuve-signature", version: 1, declaration: declaration(v), approuve: true,
+    client: { nom: v.nom || "", prenom: v.prenom || "", numero: rang(v) || v.numero || null, email: email || "" },
+    vente: { id: v.vente || null, nom: nomVenteFiche(v), date: vte ? vte.date || "" : "" }, visite: { id: v.id, date: v.date || "", jour },
+    lots: rows, nbLots: rows.length, observations: v.observations || "",
+    identite: { verifiee: true, par: T.uid || null, parNom: profil.nom || "" }, signature: img, tAppareil });
+  const empreinte = await sha256(contenu), code = codeDe(empreinte), repere = reperesListe(v, jour);
+  let sig = { img, t: tAppareil };
+  try {
+    const ref = T.db.collection("preuves").doc(code);
+    await ref.set({ code, empreinte, contenu, tServeur: heureServeur(), tAppareil, visite: v.id, vente: v.vente || null, jour, par: T.uid || null });
+    const d = (await ref.get()).data() || {};
+    sig = { ...sig, preuve: code, ts: isoDe(d.tServeur) || tAppareil, repere };
+  } catch (e) {
+    toast(e?.code === "permission-denied" ? "Signature enregistrée mais NON scellée : les règles de la base n'autorisent pas encore les preuves." : "Signature enregistrée mais NON scellée (base injoignable). Refaites la signature une fois connecté.", true);
+  }
+  const vv = V.list.get(v.id) || v;
+  await patch(v.id, { signatures: { ...(vv.signatures || {}), [key]: sig }, historique: hist(vv, "signature", null, { qui: key, ...(sig.preuve ? { preuve: sig.preuve } : {}) }) });
+  if (sig.preuve) toast(`Signature scellée · code ${sig.preuve}`);
+}
+// Compatibilité : toutes les signatures passent désormais par la signature scellée
+const sigPad = (v, key, lab) => signerScelle(v, key, lab);
+
+/* Version figée d'une journée signée, à partir de sa preuve (si la liste a changé depuis) */
+async function lirePreuve(code) { const d = await T.db.collection("preuves").doc(code).get(); return d.exists ? d.data() : null; }
+async function versionFigee(v, jour) {
+  const sig = sigDuJour(v, jour); if (!sig || !sig.preuve) return null;
+  const p = await lirePreuve(sig.preuve); if (!p) return null;
+  const c = JSON.parse(p.contenu);
+  return { ...v, observations: c.observations, __fige: { seen: c.lots.filter(r => r[3] !== "Boîte"), rows: c.lots, tousJour: false, sig, nbBoites: c.lots.filter(r => r[3] === "Boîte").length } };
+}
+// Enregistre l'empreinte exacte d'un PDF scellé remis ou exporté (pour pouvoir dire plus tard « c'est l'original »)
+async function enregistrerPdf(blob, code) {
+  try { const h = await sha256(await blob.arrayBuffer()); await T.db.collection("preuves_pdf").doc(h).set({ preuve: code, t: heureServeur(), par: T.uid || null }); return h; } catch (_) { return null; }
+}
+
+/* ---- Vérifier un document (par code ou par fichier PDF) ---- */
+function verifierDocument(codeInit) {
+  const st = { res: null, busy: false };
+  modale("Vérifier un document signé", close => {
+    const zone = el("div");
+    const iCode = el("input", { id: "vd-code", placeholder: "Code, ex. 3F9A-C21B-07D4", autocomplete: "off", style: "text-transform:uppercase" }); if (codeInit) iCode.value = codeInit;
+    const iPdf = el("input", { type: "file", id: "vd-pdf", accept: "application/pdf,.pdf" });
+    const montrer = () => {
+      const r = st.res;
+      if (!r) { zone.replaceChildren(); return; }
+      if (r.erreur) { zone.replaceChildren(el("p", { class: "verif ko", text: r.erreur })); return; }
+      const c = r.c, lignes = c.lots.slice(0, 60);
+      zone.replaceChildren(...[
+        el("p", { class: "verif " + (r.integre ? "ok" : "ko"), text: r.integre ? `✓ Authentique : contenu scellé le ${fDT(r.ts)} (heure du serveur), non modifié depuis.` : "✗ ALTÉRÉ : le contenu enregistré ne correspond plus à son empreinte." }),
+        r.fichier ? el("p", { class: "verif " + (r.fichier === "original" ? "ok" : "attention"), text: r.fichier === "original" ? `✓ Ce fichier PDF est exactement l'original produit le ${fDT(r.tPdf)}.` : "⚠ Ce fichier PDF n'est pas un original enregistré : comparez-le avec le contenu scellé ci-dessous (toute différence = document modifié)." }) : null,
+        el("p", { class: "verif " + (r.tsa ? "ok" : "attente"), text: r.tsa ? `✓ Empreinte horodatée par des tiers indépendants (FreeTSA, DigiCert) : fichier horodatage/${r.tsa}.tsr du dépôt.` : "… Horodatage par un tiers : fait chaque nuit (pas encore pour cette preuve, ou registre injoignable)." }),
+        el("div", { class: "vcard" },
+          el("div", { class: "eyebrow", text: `Code ${r.code} · empreinte SHA-256` }), el("code", { class: "empreinte", text: r.empreinte }),
+          el("p", { class: "sig-decl", text: c.declaration }),
+          el("p", { class: "vmeta", text: `Vente « ${c.vente.nom} »${c.vente.date ? " du " + fDate(c.vente.date) : ""} · visite du ${fDate(c.visite.jour)} · identité vérifiée par ${c.identite.parNom || "—"}${c.client.email ? " · copie à " + c.client.email : ""}` }),
+          el("img", { src: c.signature, alt: "Signature scellée", class: "sig-scellee" }),
+          el("p", { class: "vmeta", text: `${c.nbLots} ligne${c.nbLots > 1 ? "s" : ""} signée${c.nbLots > 1 ? "s" : ""}${c.lots.length > lignes.length ? ` (60 premières affichées)` : ""} :` }),
+          el("div", { class: "verif-lots" }, lignes.map(x => el("span", { text: `${x[0]} · ${x[4]}` }))),
+          c.observations ? el("p", { class: "vmeta", text: "Observations : " + c.observations }) : null)].filter(Boolean));
+    };
+    const analyser = async (code, fichier) => {
+      st.busy = true; st.res = null; zone.replaceChildren(el("p", { class: "hint", text: "Vérification…" }));
+      try {
+        let tPdf = null, statutFichier = null;
+        if (fichier) {
+          const buf = await fichier.arrayBuffer(), h = await sha256(buf);
+          const o = await T.db.collection("preuves_pdf").doc(h).get();
+          if (o.exists) { code = o.data().preuve; tPdf = isoDe(o.data().t); statutFichier = "original"; }
+          else { const txt = new TextDecoder("latin1").decode(new Uint8Array(buf)); const m = /LTC-PREUVE:([0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4})/.exec(txt); if (!m) { st.res = { erreur: "Aucun sceau LTC dans ce fichier : ce n'est pas un compte rendu signé et scellé par le jumeau." }; return; } code = m[1]; statutFichier = "copie"; }
+        }
+        code = String(code || "").trim().toUpperCase().replace(/[^0-9A-F]/g, "").replace(/(.{4})(?=.)/g, "$1-");
+        if (!/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(code)) { st.res = { erreur: "Code incomplet : 12 caractères, ex. 3F9A-C21B-07D4." }; return; }
+        const p = await lirePreuve(code);
+        if (!p) { st.res = { erreur: `Aucune preuve ${code} dans le jumeau : document inconnu ou faux.` }; return; }
+        const recalc = await sha256(p.contenu);
+        let tsa = null;
+        try { const ix = await (await fetch("https://raw.githubusercontent.com/RottweilerT/LTC-Jumeau-Numerique/main/horodatage/index.json?t=" + Date.now(), { cache: "no-store" })).json(); tsa = ix[p.empreinte] || null; } catch (_) {}
+        st.res = { code, empreinte: p.empreinte, integre: recalc === p.empreinte && codeDe(recalc) === code, ts: isoDe(p.tServeur), c: JSON.parse(p.contenu), fichier: statutFichier, tPdf, tsa };
+      } catch (_) { st.res = { erreur: "Vérification impossible : base injoignable, ou règles des preuves pas encore publiées." }; }
+      finally { st.busy = false; montrer(); }
+    };
+    iPdf.addEventListener("change", () => { if (iPdf.files[0]) analyser(null, iPdf.files[0]); });
+    if (codeInit) setTimeout(() => analyser(codeInit), 0);
+    return [el("p", { class: "hint", text: "Donnez le code imprimé sous la signature, ou choisissez le fichier PDF reçu." }),
+      el("div", { class: "vform" }, el("label", {}, "Code du document", iCode), el("label", {}, "ou fichier PDF", iPdf)),
+      el("div", { class: "vacts" }, el("button", { class: "btn primary", type: "button", text: "Vérifier le code", onclick: () => analyser(iCode.value) }), el("span", { class: "sp" }), el("button", { class: "btn", type: "button", text: "Fermer", onclick: close })),
+      zone];
+  });
+}
+
+/* ---- Envoyer sa copie au client (partage de la tablette, PDF en pièce jointe) ---- */
+async function envoyerClient(v, jour, numJour, nbJours) {
+  const r = await fabriquerPdf(v, jour, numJour, nbJours); if (!r) return;
+  const sig = sigDuJour(V.list.get(v.id) || v, jour), mail = r.email || "";
+  const fichier = new File([r.blob], r.fn, { type: "application/pdf" });
+  const texte = `Bonjour,\n\nVeuillez trouver ci-joint le compte rendu de votre visite du ${fDate(jour)}${sig?.preuve ? `, signé et scellé (code de vérification ${sig.preuve})` : ""}.\n\nLe Timbre Classique`;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [fichier] })) { await navigator.share({ files: [fichier], title: "Compte rendu de visite", text: texte }); }
+    else {
+      let dl = null; try { dl = await claude.use("downloads"); } catch (_) {}
+      if (dl) await dl.save({ filename: r.fn, data: r.blob });
+      location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent("Compte rendu de votre visite – Le Timbre Classique")}&body=${encodeURIComponent(texte + "\n\n(Pièce jointe : " + r.fn + ")")}`;
+      toast("PDF enregistré : joignez-le au mail qui s'ouvre.");
+    }
+    patch(v.id, { historique: hist(V.list.get(v.id) || v, "envoi", null, { jour, ...(r.pdf ? { pdf: r.pdf.slice(0, 16) } : {}) }) });
+  } catch (e) { if (e?.name !== "AbortError") toast("Envoi impossible depuis cet appareil.", true); }
 }
 
 /* ---- Compte rendu PDF ---- */
@@ -3072,6 +3251,7 @@ let fondsPdf = null;
 const fondsFiche = async () => { const f = fondsPdf || await Promise.all([imgPdf("entete.png"), imgPdf("pied.png")]); if (f[0] && f[1]) fondsPdf = f; return f; };
 /* Contenu imprimable d'une fiche (compte rendu) : sert à la fois au dessin du PDF et à son empreinte */
 function donneesFiche(v, jour) {
+  if (v.__fige) return v.__fige; // journée signée : contenu tel qu'il a été scellé
   const cat = catalogFor(v);
   const seen = (jour ? lotsDuJour(v, jour).map(l => ({ ...l, vu: l.tJour })) : (v.lots || []).filter(l => l.vu)).sort(ordreLot);
   // Chaque lot porte sa date et son heure (jj/mm hh:mm), même ceux du premier jour
@@ -3129,6 +3309,15 @@ function dessinerFiche(doc, v, jour, numJour, nbJours, ent, pied) {
   doc.text("Signature :", 72.5, 80);
   doc.setLineWidth(.35); doc.rect(96, 75.7, 69, 16.6);
   if (sg.client?.img) { try { doc.addImage(sg.client.img, "JPEG", 97, 76.4, 67, 15.2); } catch (_) {} }
+  // Signature scellée : code de vérification sous le cadre (seulement si la liste imprimée est bien celle qui a été signée)
+  const scelle = sg.client?.preuve && (v.__fige || (jour && sg.client.repere === reperesListe(v, jour)));
+  if (scelle) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(6.5); doc.setTextColor(60);
+    doc.text(`Signature scellée le ${fDT(sg.client.ts || sg.client.t)} (heure serveur) · identité vérifiée`, 96, 95.2);
+    doc.text(`Code de vérification : ${sg.client.preuve} · empreinte SHA-256 enregistrée`, 96, 98.2);
+    doc.setTextColor(0); doc.setFontSize(11);
+    try { doc.setProperties({ subject: "LTC-PREUVE:" + sg.client.preuve, title: "Compte rendu de visite scellé" }); } catch (_) {}
+  }
   if (pied) doc.addImage(pied, "PNG", 24, 273.7, 150.2, 18.6);
 
   // ---- Liste des lots présentés : sous le formulaire, puis au verso ----
@@ -3180,18 +3369,33 @@ function dessinerFiche(doc, v, jour, numJour, nbJours, ent, pied) {
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(doc.splitTextToSize(v.observations, W - 2 * M - 6).slice(0, 4), M + 3, y + 7);
   }
   const pages = doc.getNumberOfPages() - p0 + 1;
-  for (let k = 1; k <= pages; k++) { doc.setPage(p0 + k - 1); doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(140); doc.text(`${[v.prenom, v.nom].filter(Boolean).join(" ")} · généré le ${new Date().toLocaleString("fr-FR")} · page ${k}/${pages}`, W - M, 295.5, { align: "right" }); doc.setTextColor(0); }
+  for (let k = 1; k <= pages; k++) { doc.setPage(p0 + k - 1); doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(140); doc.text(`${[v.prenom, v.nom].filter(Boolean).join(" ")}${scelle ? ` · scellé ${sg.client.preuve}` : ""} · généré le ${new Date().toLocaleString("fr-FR")} · page ${k}/${pages}`, W - M, 295.5, { align: "right" }); doc.setTextColor(0); }
   doc.setPage(doc.getNumberOfPages());
   return pages;
 }
-async function exportPdf(v, jour, numJour, nbJours) {
-  if (!window.jspdf || !window.jspdf.jsPDF) { toast("Le module PDF n'a pas pu se charger. Rechargez la page.", true); return; }
-  try { await attendreCats([v.vente]); } catch (_) { toast("Le fichier des lots de la vente n'est pas encore chargé : réessayez dans un instant.", true); return; }
+async function fabriquerPdf(v, jour, numJour, nbJours) {
+  if (!window.jspdf || !window.jspdf.jsPDF) { toast("Le module PDF n'a pas pu se charger. Rechargez la page.", true); return null; }
+  try { await attendreCats([v.vente]); } catch (_) { toast("Le fichier des lots de la vente n'est pas encore chargé : réessayez dans un instant.", true); return null; }
+  // Journée signée et scellée dont la liste a changé depuis : on produit le document tel qu'il a été signé
+  let vd = v, email = "";
+  if (jour && etatSceau(v, jour) === "modifie") {
+    try { vd = await versionFigee(v, jour) || v; } catch (_) { vd = v; }
+    if (vd !== v) toast("La liste a changé depuis la signature : voici le document tel qu'il a été signé. Faites re-signer pour inclure les nouveaux lots.");
+  }
+  const sig = jour ? sigDuJour(v, jour) : null;
+  if (sig?.preuve) { try { const p = await lirePreuve(sig.preuve); email = p ? JSON.parse(p.contenu).client.email : ""; } catch (_) {} }
   const [ent, pied] = await fondsFiche();
   const doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" });
-  dessinerFiche(doc, v, jour, numJour, nbJours, ent, pied);
+  dessinerFiche(doc, vd, jour, numJour, nbJours, ent, pied);
   const blob = doc.output("blob");
   const fn = `Compte-rendu_${(v.nom || "client").replace(/[^\w\-]+/g, "_")}_${jour || v.date || today()}${jour && nbJours > 1 ? "_jour" + numJour : ""}.pdf`;
+  const scelle = sig?.preuve && (vd !== v || etatSceau(v, jour) === "ok");
+  const pdf = scelle ? await enregistrerPdf(blob, sig.preuve) : null;
+  return { blob, fn, email, pdf };
+}
+async function exportPdf(v, jour, numJour, nbJours) {
+  const r = await fabriquerPdf(v, jour, numJour, nbJours); if (!r) return;
+  const { blob, fn } = r;
   let dl = null; try { dl = await claude.use("downloads"); } catch (_) {}
   if (!dl) { toast("L'enregistrement de fichiers n'est pas disponible dans cette vue.", true); return; }
   try { await dl.save({ filename: fn, data: blob }); patch(v.id, { historique: hist(V.list.get(v.id) || v, "export", null, jour ? { jour } : null) }); toast("Compte rendu enregistré"); }

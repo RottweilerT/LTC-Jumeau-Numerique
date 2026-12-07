@@ -23,7 +23,7 @@ jobs:
         env:
           COLLECTIONS: "config racks items visites personnes"
           # Plan 2 : sauvegardé dès que les règles de la base l'autorisent (sinon simple avertissement)
-          OPTIONNELLES: "racks_plan2 items_plan2"
+          OPTIONNELLES: "racks_plan2 items_plan2 preuves preuves_pdf"
           CODE: ${{ secrets.JUMEAU_CODE }}
         run: |
           python3 - <<'PY'

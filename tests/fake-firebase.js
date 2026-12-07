@@ -5,7 +5,8 @@
   let n = 0; const nid = () => 'id' + (++n) + Math.random().toString(36).slice(2, 6);
   function deep(a, b) { const o = clone(a); for (const [k, v] of Object.entries(b)) { if (v && v.__del) delete o[k]; else if (v && typeof v === 'object' && !Array.isArray(v) && o[k] && typeof o[k] === 'object') o[k] = deep(o[k], v); else o[k] = v; } return o; }
   function snap(c, id) { const d = (load()[c] || {})[id]; return { id, exists: !!d, data: () => d && clone(d), ref: doc(c, id) }; }
-  function write(c, id, f) { const s = load(); s[c] = s[c] || {}; const r = f(s[c][id]); if (r === undefined) delete s[c][id]; else s[c][id] = clone(r); save(s); notify(); }
+  const fixTs = o => { if (o && typeof o === 'object') { for (const k of Object.keys(o)) { if (o[k] && o[k].__ts) o[k] = new Date().toISOString(); else fixTs(o[k]); } } return o; };
+  function write(c, id, f) { const s = load(); s[c] = s[c] || {}; const r = fixTs(f(s[c][id])); if (r === undefined) delete s[c][id]; else s[c][id] = clone(r); save(s); notify(); }
   function doc(c, id) { return { id,
     get: async () => snap(c, id),
     set: async (d, o) => write(c, id, old => o && o.merge ? deep(old || {}, d) : d),
@@ -27,5 +28,5 @@
     onAuthStateChanged(cb) { AL.add(cb); setTimeout(() => cb(cur()), 0); return () => AL.delete(cb); },
     async signInWithEmailAndPassword(email, pw) { if (pw !== (localStorage.getItem('__fakecode') || 'codetest')) { const e = new Error('bad'); e.code = 'auth/invalid-credential'; throw e; } localStorage.setItem('__fakeauth', email); AL.forEach(c => c(cur())); },
     async signOut() { localStorage.removeItem('__fakeauth'); AL.forEach(c => c(null)); } };
-  window.firebase = { initializeApp() {}, auth: () => auth, firestore: Object.assign(() => db, { FieldValue: { delete: () => ({ __del: true }) } }) };
+  window.firebase = { initializeApp() {}, auth: () => auth, firestore: Object.assign(() => db, { FieldValue: { delete: () => ({ __del: true }), serverTimestamp: () => ({ __ts: true }) } }) };
 })();
