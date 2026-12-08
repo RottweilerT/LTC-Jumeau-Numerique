@@ -57,7 +57,8 @@ jobs:
               return {"stringValue": str(v)}
           def req(method, path, body=None):
               rq = urllib.request.Request(f"{base}/{path}" + ("&" if "?" in path else "?") + f"key={KEY}", method=method, data=json.dumps(body).encode() if body is not None else None, headers={**HDR, "Content-Type": "application/json"})
-              return json.load(urllib.request.urlopen(rq)) if method != "DELETE" else None
+              rep = urllib.request.urlopen(rq)
+              return json.load(rep) if method != "DELETE" else None
           def lire_col(col):
               out, tok = {}, ""
               while True:
