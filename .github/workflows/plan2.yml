@@ -1,0 +1,104 @@
+name: Plan 2 (lecture / modification à distance)
+
+# Permet à Claude de lire et de modifier le PLAN 2 quand le PC est éteint (demandes faites depuis le téléphone).
+# Ne touche QUE : config/batiment_plan2 (murs, zones, largeur, profondeur), racks_plan2 et items_plan2.
+# Le Plan 1, les visites, les ventes, les listings, les profils et les preuves ne sont jamais modifiés.
+# Le journal ne contient que la géométrie du plan et des n° de lots (aucun nom de client).
+# « operations » : liste JSON, par exemple
+#   [{"op":"rack","id":"abc","data":{...}}, {"op":"rack_suppr","id":"abc"},
+#    {"op":"batiment","data":{"murs":[...],"zones":[...]}}, {"op":"item","id":"x","data":{...}}, {"op":"item_suppr","id":"x"}]
+on:
+  workflow_dispatch:
+    inputs:
+      operations:
+        description: "Vide = simple lecture. Sinon liste JSON des opérations sur le Plan 2."
+        default: ""
+        required: false
+
+concurrency:
+  group: plan2-distance
+  cancel-in-progress: false
+
+jobs:
+  plan2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lire ou modifier le Plan 2
+        env:
+          CODE: ${{ secrets.JUMEAU_CODE }}
+          OPERATIONS: ${{ inputs.operations }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          page = open("firebase-config.js", encoding="utf-8").read()
+          KEY = re.search(r'apiKey:\s*"([^"]+)"', page).group(1); PROJ = re.search(r'projectId:\s*"([^"]+)"', page).group(1)
+          HDR = {"Referer": "https://rottweilert.github.io/LTC-Jumeau-Numerique/"}
+          acc = re.search(r'JUMEAU_ACCES\s*=\s*"([^"]+)"', page)
+          r = urllib.request.Request(f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={KEY}", data=json.dumps({"email": acc.group(1), "password": os.environ["CODE"], "returnSecureToken": True}).encode(), headers={**HDR, "Content-Type": "application/json"})
+          HDR["Authorization"] = "Bearer " + json.load(urllib.request.urlopen(r))["idToken"]
+          base = f"https://firestore.googleapis.com/v1/projects/{PROJ}/databases/(default)/documents"
+          def val(v):
+              if "mapValue" in v: return {k: val(x) for k, x in v["mapValue"].get("fields", {}).items()}
+              if "arrayValue" in v: return [val(x) for x in v["arrayValue"].get("values", [])]
+              for k in ("stringValue", "booleanValue", "timestampValue"):
+                  if k in v: return v[k]
+              if "integerValue" in v: return int(v["integerValue"])
+              if "doubleValue" in v: return v["doubleValue"]
+              return None
+          def enc(v):
+              if v is None: return {"nullValue": None}
+              if isinstance(v, bool): return {"booleanValue": v}
+              if isinstance(v, int): return {"integerValue": str(v)}
+              if isinstance(v, float): return {"integerValue": str(int(v))} if v.is_integer() else {"doubleValue": v}
+              if isinstance(v, str): return {"stringValue": v}
+              if isinstance(v, list): return {"arrayValue": {"values": [enc(x) for x in v]}}
+              if isinstance(v, dict): return {"mapValue": {"fields": {k: enc(x) for k, x in v.items()}}}
+              return {"stringValue": str(v)}
+          def req(method, path, body=None):
+              rq = urllib.request.Request(f"{base}/{path}" + ("&" if "?" in path else "?") + f"key={KEY}", method=method, data=json.dumps(body).encode() if body is not None else None, headers={**HDR, "Content-Type": "application/json"})
+              return json.load(urllib.request.urlopen(rq)) if method != "DELETE" else None
+          def lire_col(col):
+              out, tok = {}, ""
+              while True:
+                  d = req("GET", f"{col}?pageSize=300" + (f"&pageToken={tok}" if tok else ""))
+                  for x in d.get("documents", []): out[x["name"].split("/")[-1]] = {k: val(v) for k, v in x.get("fields", {}).items()}
+                  tok = d.get("nextPageToken")
+                  if not tok: return out
+          def lire_bat():
+              try: return {k: val(v) for k, v in req("GET", "config/batiment_plan2").get("fields", {}).items()}
+              except urllib.error.HTTPError as e:
+                  if e.code == 404: return None
+                  raise
+          idsur = lambda i: re.fullmatch(r"[A-Za-z0-9_-]{1,120}", str(i)) is not None
+          ops = json.loads(os.environ.get("OPERATIONS") or "[]")
+          if ops:
+              racks, items = lire_col("racks_plan2"), lire_col("items_plan2")
+              avant = {"batiment": lire_bat()}
+              for o in ops:
+                  k, i = o.get("op"), o.get("id")
+                  if k in ("rack", "rack_suppr", "item", "item_suppr") and not idsur(i): raise SystemExit(f"::error::identifiant refusé : {i}")
+                  if k == "rack":
+                      avant.setdefault("racks", {})[i] = racks.get(i); req("PATCH", f"racks_plan2/{i}", {"fields": {a: enc(b) for a, b in o["data"].items()}}); print(f"contenant {i} posé : {json.dumps(o['data'], ensure_ascii=False)}")
+                  elif k == "rack_suppr":
+                      n = sum(1 for it in items.values() if it.get("rackId") == i)
+                      if n: print(f"::warning::contenant {i} non supprimé : {n} fiche(s) dedans"); continue
+                      avant.setdefault("racks", {})[i] = racks.get(i); req("DELETE", f"racks_plan2/{i}"); print(f"contenant {i} supprimé")
+                  elif k == "item":
+                      avant.setdefault("items", {})[i] = items.get(i); req("PATCH", f"items_plan2/{i}", {"fields": {a: enc(b) for a, b in o["data"].items()}}); print(f"fiche {i} posée")
+                  elif k == "item_suppr":
+                      avant.setdefault("items", {})[i] = items.get(i); req("DELETE", f"items_plan2/{i}"); print(f"fiche {i} retirée")
+                  elif k == "batiment":
+                      champs = {a: b for a, b in o["data"].items() if a in ("murs", "zones", "largeur", "profondeur", "portes")}
+                      if not champs: continue
+                      mask = "&".join(f"updateMask.fieldPaths={a}" for a in champs)
+                      req("PATCH", f"config/batiment_plan2?{mask}", {"fields": {a: enc(b) for a, b in champs.items()}}); print(f"bâtiment du Plan 2 mis à jour : {', '.join(champs)}")
+                  else: raise SystemExit(f"::error::opération inconnue : {k}")
+              print("AVANT=" + json.dumps(avant, ensure_ascii=False))
+          bat, racks, items = lire_bat(), lire_col("racks_plan2"), lire_col("items_plan2")
+          etat = {"batiment": {k: bat.get(k) for k in ("largeur", "profondeur", "murs", "zones")} if bat else None,
+                  "racks": {i: {k: r.get(k) for k in ("code", "type", "x", "y", "w", "d", "h", "niveaux")} for i, r in racks.items()},
+                  "items_par_rack": {}}
+          for it in items.values(): etat["items_par_rack"][it.get("rackId")] = etat["items_par_rack"].get(it.get("rackId"), 0) + 1
+          print("ETAT=" + json.dumps(etat, ensure_ascii=False, separators=(",", ":")))
+          PY
