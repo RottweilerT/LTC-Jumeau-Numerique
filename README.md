@@ -23,6 +23,8 @@ Plan 2D/3D du bâtiment avec les armoires, coffres, tables, roulettes et les lot
 
 L'application est dans `src/app.html`, le pont vers Firebase dans `src/shim.js`. Après modification : `node build.js` reconstruit `index.html`.
 
+Charte graphique LTC « rouge et noir » : les couleurs, polices, rayons et espacements viennent de `jetons-ltc.css` (intégré à `index.html` par `node build.js`), **identique** dans LTC-Jumeau-Numerique, LTC-Pointage-Lots et LTC-Traitement-Images (`docs/`). Pour changer une valeur, modifier les trois copies ensemble. Un petit bouton rond en haut de l'écran permet de revenir à l'ancienne charte (copie exacte, dans `src/charte-ancienne.css`, intégrée elle aussi par `node build.js`) ; le choix est gardé sur l'appareil (localStorage), jamais dans la base. Un nouveau composant doit avoir son style dans les deux feuilles.
+
 ## Sauvegardes (onglet Actions)
 
 - **Sauvegarde de la base** : chaque nuit, copie chiffrée de toute la base dans `sauvegarde/base.json.enc` (secret du dépôt `SAUVEGARDE_CLE` requis).
