@@ -1,13 +1,13 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Importer des données – LTC Jumeau numérique</title><link rel="icon" href="favicon-32.png?v=3" type="image/png"><link rel="apple-touch-icon" href="apple-touch-icon.png?v=3"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0E0E10">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="jetons-ltc.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="jetons-ltc.css" data-charte="nouvelle">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="firebase-config.js"></script>
-<style>
+<style data-charte="nouvelle">
 :root{--bg:var(--noir);--surface:var(--noir-2);--ink:var(--blanc);--muted:var(--gris);--line:var(--noir-3);--accent:var(--rouge);--ok:var(--succes-texte);--danger:var(--rouge-texte)}
 body{margin:0;background:var(--bg);color:var(--ink);font:var(--t-texte)/1.5 var(--f-texte)}
 main{max-width:620px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;gap:14px}
@@ -15,7 +15,41 @@ h1{margin:0;font-family:var(--f-titre);font-size:var(--t-titre-2)}.card{backgrou
 .muted{color:var(--muted)}button{font:inherit;min-height:var(--h-bouton);padding:0 var(--e-4);border-radius:var(--rayon);border:1px solid var(--trait);background:var(--surface);color:var(--ink);cursor:pointer}button:hover{border-color:var(--or)}:focus-visible{outline:2px solid var(--or);outline-offset:2px}
 button.primary{background:var(--rouge);border-color:var(--rouge);color:var(--blanc);font-weight:600}button.primary:hover{background:var(--rouge-f);border-color:var(--rouge-f)}button:disabled{opacity:.5;cursor:default}
 .err{color:var(--danger)}.ok{color:var(--ok)}table{border-collapse:collapse}td{padding:2px 12px 2px 0}a{color:var(--rouge-texte)}input:not([type=file]){font:inherit;min-height:var(--h-bouton);padding:0 var(--e-3);border:1px solid var(--trait);border-radius:var(--rayon);background:var(--noir-3);color:var(--blanc)}input:focus{border-color:var(--or)}input::placeholder{color:var(--gris)}
-</style></head><body><main>
+</style>
+<style data-charte="ancienne" media="not all">
+:root{--bg:#EDF1F7;--surface:#fff;--ink:#12223F;--muted:#5B646E;--line:#D2D7D8;--accent:#B9661F;--ok:#2E7D4F;--danger:#B3261E}
+@media (prefers-color-scheme:dark){:root{--bg:#14181C;--surface:#1C2126;--ink:#E6E9EB;--muted:#98A1AA;--line:#323940;--accent:#EE7638;--ok:#6FC08F;--danger:#F08B82}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:620px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:24px}.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.muted{color:var(--muted)}button{font:inherit;padding:10px 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.5;cursor:default}
+.err{color:var(--danger)}.ok{color:var(--ok)}table{border-collapse:collapse}td{padding:2px 12px 2px 0}a{color:var(--accent)}
+</style>
+<script>
+/* Charte graphique : la nouvelle (par défaut) ou l'ancienne. Les deux feuilles de style sont dans la page : on active l'une ou l'autre.
+   Le choix est gardé sur cet appareil (localStorage) ; rien n'est enregistré dans la base. */
+(function () {
+  var CLE = "charte-jumeau", COULEUR = { nouvelle: "#0E0E10", ancienne: "#122C58" }, c = "nouvelle";
+  try { if (localStorage.getItem(CLE) === "ancienne") c = "ancienne"; } catch (e) {}
+  function appliquer() {
+    document.querySelectorAll("style[data-charte],link[data-charte]").forEach(function (s) { s.media = s.getAttribute("data-charte") === c ? "all" : "not all"; });
+    document.documentElement.setAttribute("data-charte", c);
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", COULEUR[c]);
+    var b = document.getElementById("charteBtn");
+    if (b) { b.setAttribute("aria-pressed", c === "ancienne" ? "true" : "false"); b.title = c === "ancienne" ? "Revenir à la nouvelle charte graphique" : "Passer à l'ancienne charte graphique"; }
+  }
+  appliquer();
+  document.addEventListener("DOMContentLoaded", appliquer);
+  window.basculerCharte = function () {
+    c = c === "ancienne" ? "nouvelle" : "ancienne";
+    try { localStorage.setItem(CLE, c); } catch (e) {}
+    appliquer();
+    var t = document.getElementById("toast"); /* message bref, dans la zone de notification de l'appli */
+    if (t) { t.textContent = c === "ancienne" ? "Ancienne charte graphique" : "Nouvelle charte graphique"; t.classList.remove("err"); t.hidden = false; clearTimeout(window.basculerCharte.t); window.basculerCharte.t = setTimeout(function () { t.hidden = true; }, 2200); }
+  };
+})();
+</script></head><body><main>
 <h1 style="display:flex;align-items:center;gap:12px"><img src="logo-96.png?v=3" alt="" width="44" height="44" >Importer des données dans le jumeau</h1>
 <p class="muted">Pour transférer le jumeau depuis claude.ai : dans l'ancien jumeau, bouton « Exporter toutes les données » (panneau de droite, rubrique Sauvegarde), puis choisir ici le fichier obtenu. Les éléments déjà présents avec le même identifiant sont remplacés ; les autres ne sont pas touchés.</p>
 <div class="card" id="code" hidden><b>Code d'accès de l'équipe</b><form id="cf" style="display:flex;gap:8px;flex-wrap:wrap"><input type="email" autocomplete="username" hidden readonly id="cu"><input type="password" id="cc" autocomplete="current-password" placeholder="Code" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit"><button class="primary" type="submit">Entrer</button></form><div id="cm" class="err"></div></div>
